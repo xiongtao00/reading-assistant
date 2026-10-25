@@ -1,0 +1,6 @@
+import { InferSelectModel, InferInsertModel } from "drizzle-orm";
+import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { user } from "./user";
+export const readingBook = sqliteTable("reading_book", { id: text("id").primaryKey(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }), title: text("title").notNull(), format: text("format").notNull(), paragraphs: text("paragraphs", { mode: "json" }).notNull(), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()) });
+export const readingCard = sqliteTable("reading_card", { id: text("id").primaryKey(), userId: text("user_id").references(() => user.id, { onDelete: "cascade" }), bookId: text("book_id").notNull(), question: text("question").notNull(), answer: text("answer").notNull(), evaluation: text("evaluation", { mode: "json" }).notNull(), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()) });
+export type ReadingBook = InferSelectModel<typeof readingBook>; export type NewReadingBook = InferInsertModel<typeof readingBook>; export type ReadingCard = InferSelectModel<typeof readingCard>; export type NewReadingCard = InferInsertModel<typeof readingCard>;

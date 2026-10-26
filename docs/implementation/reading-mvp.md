@@ -35,3 +35,13 @@ pnpm exec vitest run tests/reading-parser.test.ts tests/reading-evaluation.test.
 - `GET /api/reading/books`：返回已保存书籍。
 - `GET /api/reading/cards`：返回收藏卡片。
 - `POST /api/reading/cards`：创建或更新收藏卡片。
+
+### PDF 选区与缩放坐标
+
+PDF 画布与 TextLayer 使用同一基准 viewport（scale=1.25），页面提供 `--total-scale-factor`，供 PDF.js 计算文本字体大小。用户缩放通过 `.pdf-page` 的 CSS `zoom` 同步作用于画布、文本层与标记；滚动容器不参与缩放，保持背景、边界及工具栏稳定。选区回调将屏幕坐标按页面实际缩放比例还原为基准页面坐标，卡片标记沿用这一坐标系。
+
+回归：`E2E_SKIP_CLEANUP=true pnpm exec playwright test --config=tests/e2e/playwright.config.ts pdf-selection.spec.ts`。该测试使用真实 PDF.js TextLayer 与生产 CSS，检查 60%/100%/200% 的选区尺寸、位置和滚动容器边界；不覆盖上传、完整 PDF 渲染或卡片交互。
+
+缩放清晰度：CSS 布局仍使用基准 viewport；每次缩放另以 `devicePixelRatio × 当前缩放比例` 计算画布像素尺寸及 PDF.js render transform，并保留基准 CSS 宽高。缩放前取消过时绘制任务，避免旧结果覆盖新分辨率。`pdf-selection.spec.ts` 同时覆盖 DPR 1/2 与 100%/200% 下的像素尺寸、显示尺寸及渲染矩阵。
+
+阅读区手势：`pdf-gestures.ts` 在阅读区元素上注册 `{ passive: false }` 原生监听，同步取消 Ctrl+wheel、双指 touch 和 Safari gesture 的默认页面缩放；普通滚轮、单指操作及阅读区外事件不被拦截。触摸缩放按两指距离比例实时更新，触摸取消时重置状态，组件卸载时移除全部监听器。

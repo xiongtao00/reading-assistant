@@ -17,9 +17,9 @@ pnpm --filter @tinyship/next-app dev
 - `OPENAI_API_KEY`：兼容旧配置；当没有 `LLM_API_KEY` 时使用。
 - `OPENAI_BASE_URL`：OpenAI 兼容服务地址，默认 `https://api.openai.com/v1`。
 - `OPENAI_MODEL`：旧配置下的评估模型，默认 `gpt-4o-mini`。
-- `DB_DIALECT` / `DATABASE_URL`：启用 TinyShip Drizzle 数据库时使用。
+- `DB_DIALECT` / `DATABASE_URL`：阅读记录使用项目现有数据库（PostgreSQL 默认；本地测试支持 SQLite）。
 
-未配置 AI Key 时，`/api/reading/evaluate` 使用本地 fallback，方便先验证阅读流程；未配置数据库时，个人 MVP 使用 `data/reading.json` 保存书籍和卡片。
+未配置 AI Key 时，`/api/reading/evaluate` 使用本地 fallback。阅读记录现在必须写入数据库；数据库故障返回 503，界面显示未保存并保留浏览器草稿，不再静默回退到另一份 JSON。旧 `data/reading.json` 原样保留，只作为显式恢复来源。
 
 ## 验证命令
 
@@ -30,11 +30,12 @@ pnpm exec vitest run tests/reading-parser.test.ts tests/reading-evaluation.test.
 
 ## 主要接口
 
-- `POST /api/reading/parse`：上传 PDF/EPUB，返回段落并保存书籍。
+- `POST /api/reading/parse`：上传 PDF/EPUB，服务端计算 SHA-256，返回当前账号或访客的 `{ status, document, scope }`。同内容改名复用记录，已知文件不再重复解析；仅保存阅读状态，不保存文件字节。
 - `POST /api/reading/evaluate`：根据问题、答案和选中段落返回评估结果与引用。
-- `GET /api/reading/books`：返回已保存书籍。
-- `GET /api/reading/cards`：返回收藏卡片。
-- `POST /api/reading/cards`：创建或更新收藏卡片。
+- `GET /api/reading/books`：仅返回当前所有者的阅读文档。
+- `GET /api/reading/cards`：从当前所有者文档中返回收藏卡片。
+- `GET /api/reading/documents/:id`：读取自有文档。
+- `PUT /api/reading/documents/:id`：提交 `{ revision, state }`。原子比较版本，成功返回新 `document`；冲突 409，不存在或无权访问 404，校验失败 400，超过 4MiB 返回 413，跨源写入 403。旧 `POST /api/reading/cards` 不再接受写入，统一通过版本检查保存整个文档。
 
 ### PDF 选区与缩放坐标
 
@@ -45,3 +46,49 @@ PDF 画布与 TextLayer 使用同一基准 viewport（scale=1.25），页面提�
 缩放清晰度：CSS 布局仍使用基准 viewport；每次缩放另以 `devicePixelRatio × 当前缩放比例` 计算画布像素尺寸及 PDF.js render transform，并保留基准 CSS 宽高。缩放前取消过时绘制任务，避免旧结果覆盖新分辨率。`pdf-selection.spec.ts` 同时覆盖 DPR 1/2 与 100%/200% 下的像素尺寸、显示尺寸及渲染矩阵。
 
 阅读区手势：`pdf-gestures.ts` 在阅读区元素上注册 `{ passive: false }` 原生监听，同步取消 Ctrl+wheel、双指 touch 和 Safari gesture 的默认页面缩放；普通滚轮、单指操作及阅读区外事件不被拦截。触摸缩放按两指距离比例实时更新，触摸取消时重置状态，组件卸载时移除全部监听器。
+
+
+## 阅读记录持久化
+
+领域实现位于 `libs/reading/{session,documents,autosave}.ts`，限制和防抖配置位于 `config/reading.ts`。新增 `reading_document` 表在 PostgreSQL/SQLite/D1 保持同结构，迁移文件为两种方言的 `0003_reading_documents.sql`。
+
+- 文档 ID 由所有者和文件 SHA-256 派生，不使用文件名；每张卡片为独立 UUID。
+- 状态包含卡片问题、答案草稿、参考答案、原文页码和基准坐标、提交、收藏、答案展开及卡片折叠状态，以及阅读页码和缩放比例。
+- 生成问题、提交、收藏等动作立即排队保存；文字输入与翻页/缩放防抖 500ms。同一文档请求串行，每次使用上一次返回的 revision。切换文件后旧响应不能更新新会话。
+- 浏览器 sessionStorage 保存每个标签页草稿，localStorage 提供关闭后的恢复副本。成功保存只清理自身副本；刷新在同一版本上恢复草稿并重试，版本冲突保留草稿并等待用户明确加载服务端版本。不同标签页/重启恢复遇到不明确归属的未保存副本时不会自动覆盖服务端。
+- 保存失败可手动重试，重新联网时也会重试。pagehide 发起小体积 keepalive 保存，未同步退出有浏览器保护提示；大体积或失败请求仍依赖本地草稿。浏览器存储配额/隐私设置会影响草稿备份，界面显示实际状态。
+- 登录用户使用 Better Auth session 的用户 ID；未登录用户使用 HttpOnly、SameSite=Lax 的 256-bit 随机访客 Cookie（HTTPS 时 Secure）。按所有者查询和写入；不会自动把访客数据合并进登录账号。Cookie 有效期一年，清除后无法自动找回访客记录。
+- 文件页容器提前预留尺寸，等页面结构就绪后恢复页码；同一文件重新加载时重新建立页码观察器，PDF 加载任务在组件清理时释放。
+
+### 数据库准备
+
+保留现有 PostgreSQL 配置。连接有效后，对已通过 `db:push` 建库的开发环境执行以下幂等命令（只增表和约束，不删除数据）：
+
+```bash
+node scripts/setup-reading-storage.mjs
+```
+
+标准迁移管理的新部署仍使用 `pnpm db:migrate`，SQLite 使用 `pnpm db:migrate:sqlite`，D1 使用对应 Wrangler 迁移流程。现有库未初始化 TinyShip 用户表时先完成基础数据库安装。不要把开发数据库连接故障改成静默 JSON 回退。
+
+### 旧记录显式导入
+
+历史记录只有文件名且可能没有用户归属，不能证明与新文件的内容相同。因此不自动认领。先在阅读器打开正确文件，从 `.reading-save-state` 的 `data-document-id` 取得目标 ID，确认旧记录归属后由本地操作者执行：
+
+```bash
+node --env-file=.env --import tsx scripts/import-reading-legacy.ts \
+  --document DOCUMENT_ID --file /absolute/path/book.pdf \
+  --book '旧文件名.pdf' --source /absolute/path/reading.json --confirm-unowned
+```
+
+`--source database` 可从旧 `reading_card` 表导入。导入会核对文件 SHA-256；有用户归属的记录仅能导入原账号；追加卡片、保持独立 ID、使用版本检查，不删除源文件或旧数据库记录。重复执行不会重复导入。完成后重新打开文件恢复。
+
+### 验证
+
+```bash
+pnpm exec vitest run tests/reading-documents.test.ts tests/reading-autosave.test.ts tests/reading-parser.test.ts tests/reading-evaluation.test.ts
+E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright test --config=tests/e2e/playwright.config.ts reading-persistence.spec.ts pdf-selection.spec.ts
+```
+
+2026-10-26：16 项单元测试、9 项 Chromium 回归通过；真实 PDF 生成于本地，提问响应在 E2E 中固定，不调用付费 AI。使用隔离 SQLite 数据库验证真实 API、两个账号和两个访客，旧记录导入脚本重复执行验证通过。Next/Nuxt/TanStack 类型检查和构建通过；TanStack Cloudflare `/en` 预览返回 HTTP 200。当前已有阅读 UI/API 仅位于 Next，其他两端没有阅读器，不新增整套阅读产品。
+
+本机现有 PostgreSQL 返回认证错误 `28000`，用户选择保留 PostgreSQL 并自行修正连接。修正后需运行上述准备命令；测试未修改 PostgreSQL/JSON 业务数据，未切换 `.env` 的数据库类型。

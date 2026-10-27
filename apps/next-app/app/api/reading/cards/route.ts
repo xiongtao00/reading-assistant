@@ -1,8 +1,15 @@
-import { listCards, saveCard } from "@libs/reading/store";
-export const runtime = "nodejs";
-export async function GET() { return Response.json({ cards: await listCards() }); }
-export async function POST(request: Request) {
-  const body = await request.json().catch(() => null);
-  if (!body?.bookId || !body?.question || body.answer === undefined || !body?.evaluation) return Response.json({ code: "invalid_request", message: "卡片信息不完整。" }, { status: 400 });
-  return Response.json({ card: await saveCard({ bookId: body.bookId, question: body.question, answer: body.answer, evaluation: body.evaluation, favorite: body.favorite !== false }) });
+import { listReadingDocuments } from '@libs/reading/documents';
+import { readingOwner, readingJson } from '@/components/reading/server-owner';
+export const runtime = 'nodejs';
+export async function GET(request: Request) {
+  try {
+    const owner = await readingOwner(request);
+    const documents = await listReadingDocuments(owner.id);
+    const cards = documents.flatMap(document => document.state.cards.filter(card => card.favorite).map(card => ({
+      ...card, bookId: document.id, createdAt: card.createdAt,
+      evaluation: { referenceAnswer: card.referenceAnswer, sourceText: card.sourceText, page: card.page, top: card.top },
+    })));
+    return readingJson({ cards });
+  } catch (error) { console.error('reading cards failed', error); return readingJson({ code: 'storage_unavailable' }, 503); }
 }
+// Writes use the document's revision-checked PUT endpoint, preserving independent card IDs.

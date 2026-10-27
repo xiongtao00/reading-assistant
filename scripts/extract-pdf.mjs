@@ -1,11 +1,14 @@
 import { pathToFileURL } from "node:url";
-import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import { format } from "node:util";
+// stdout is the JSON protocol consumed by the upload route.
+console.log = console.warn = (...values) => process.stderr.write(`${format(...values)}\n`);
+const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const input = Buffer.concat(chunks);
 pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(new URL("../node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs", import.meta.url).pathname).href;
-const document = await pdfjs.getDocument({ data: new Uint8Array(input) }).promise;
+const document = await pdfjs.getDocument({ data: new Uint8Array(input), verbosity: pdfjs.VerbosityLevel.ERRORS }).promise;
 const paragraphs = [];
 let index = 0;
 for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {

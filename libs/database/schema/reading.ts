@@ -4,3 +4,5 @@ import * as sqlite from "./sqlite/reading";
 export type { ReadingBook, NewReadingBook, ReadingCard, NewReadingCard } from "./pg/reading";
 const impl = (getDialect() === "sqlite" || getDialect() === "d1" ? sqlite : pg) as typeof pg;
 export const readingBook = impl.readingBook; export const readingCard = impl.readingCard;
+
+export const readingDocument = impl.readingDocument;

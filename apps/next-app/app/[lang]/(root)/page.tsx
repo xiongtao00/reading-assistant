@@ -1,14 +1,158 @@
 "use client";
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Check, Eye, FileUp, Heart, LoaderCircle, MapPin, Sparkles } from "lucide-react";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
+import { useTranslation } from "@/hooks/use-translation";
+import { ReadingAutosave, type ReadingView } from "@libs/reading/autosave";
+import type { ReadingCard, ReadingDocument, ReadingState } from "@libs/reading/session";
 
-type QuestionCard = { question: string; referenceAnswer: string; sourceText: string; page: number; top: number; answer: string; submitted: boolean; showReference: boolean; favorite: boolean };
 export default function Home() {
-  const [previewUrl, setPreviewUrl] = useState(""); const [fileName, setFileName] = useState(""); const [currentPage, setCurrentPage] = useState(1); const [selectedText, setSelectedText] = useState(""); const [selectionTop, setSelectionTop] = useState(16); const [loading, setLoading] = useState(false); const closedCardsRef = useRef<number[]>([]); const [highlightCard, setHighlightCard] = useState<number | null>(null); const [activeStart, setActiveStart] = useState(0); const [openCard, setOpenCard] = useState<number | null>(null); const [closedCards, setClosedCards] = useState<number[]>([]); const [generating, setGenerating] = useState(false); const [cards, setCards] = useState<QuestionCard[]>([]); closedCardsRef.current = closedCards;
-  async function upload(file?: File) { if (!file) return; if (previewUrl) URL.revokeObjectURL(previewUrl); setPreviewUrl(URL.createObjectURL(file)); setFileName(file.name); setLoading(true); setSelectedText(""); setCards([]); setActiveStart(0); setOpenCard(null); setClosedCards([]); try { await fetch("/api/reading/parse", { method: "POST", headers: { "Content-Type": file.type || "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) }, body: file }); } finally { setLoading(false); } }
-  async function generateQuestions() { if (!selectedText || generating) return; setGenerating(true); try { const response = await fetch("/api/reading/questions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: selectedText, count: 3, difficulty: "deep" }) }); const data = await response.json(); if (!response.ok) throw new Error(data.message); const next = (data.questions || []).map((item: { question: string; referenceAnswer: string }, offset: number) => ({ question: item.question, referenceAnswer: item.referenceAnswer || "暂无参考答案", sourceText: selectedText, page: currentPage, top: selectionTop + offset * 30, answer: "", submitted: false, showReference: false, favorite: true })); setActiveStart(cards.length); setOpenCard(cards.length); setCards((previous) => [...previous, ...next]); await Promise.all(next.map((card: QuestionCard) => fetch("/api/reading/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: fileName || "quick-reading", question: card.question, answer: "", evaluation: { referenceAnswer: card.referenceAnswer, sourceText: card.sourceText, page: card.page, top: card.top }, favorite: true }) }))); } catch { setActiveStart(cards.length); setOpenCard(cards.length); setCards((previous) => [...previous, { question: "这段文字最重要的观点是什么？请用自己的话解释。", referenceAnswer: selectedText, sourceText: selectedText, page: currentPage, top: selectionTop, answer: "", submitted: false, showReference: false, favorite: true }]); } finally { setGenerating(false); } }
-  function updateCard(index: number, update: Partial<QuestionCard>) { setCards((items) => items.map((item, itemIndex) => itemIndex === index ? { ...item, ...update } : item)); }
-  async function saveCard(index: number) { const card = cards[index]; if (!card) return; const nextFavorite = !card.favorite; updateCard(index, { favorite: nextFavorite }); await fetch("/api/reading/cards", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bookId: fileName || "quick-reading", question: card.question, answer: card.answer, evaluation: { referenceAnswer: card.referenceAnswer, sourceText: card.sourceText, page: card.page, top: card.top }, favorite: nextFavorite }) }); }
-  return <main className="simple-reader"><header className="simple-header"><div className="simple-brand"><span><BookOpen size={17}/></span>回声阅读</div><div className="page-indicator">第 {currentPage} 页 · {selectedText ? `${selectedText.length} 字已选` : "拖选文字开始"}</div><label className="upload-button"><FileUp size={15}/> {fileName ? "更换文件" : "上传 PDF / EPUB"}<input type="file" accept=".pdf,.epub" onChange={(event) => upload(event.target.files?.[0])}/></label></header><div className="reader-columns"><section className="pdf-pane">{previewUrl ? <PdfViewer src={previewUrl} currentPage={currentPage} onPageChange={setCurrentPage} onTextSelect={(text, page, top) => { setSelectedText(text); setCurrentPage(page); setSelectionTop(top); }} markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !closedCards.includes(index) }))} onMarkerClick={(index) => { const isClosed = closedCardsRef.current.includes(index); closedCardsRef.current = isClosed ? closedCardsRef.current.filter((item) => item !== index) : [...closedCardsRef.current, index]; setClosedCards(closedCardsRef.current); if (isClosed) { setOpenCard(index); setActiveStart(0); setHighlightCard(index); window.setTimeout(() => setHighlightCard((current) => current === index ? null : current), 1000); requestAnimationFrame(() => document.getElementById(`question-card-${index}`)?.scrollIntoView({ behavior: "smooth", block: "start" })); } }}/> : <div className="pdf-empty"><FileUp size={30}/><strong>上传一本书或一篇论文</strong><span>PDF 会直接显示在这里</span><label className="empty-upload">选择 PDF / EPUB<input type="file" accept=".pdf,.epub" onChange={(event) => upload(event.target.files?.[0])}/></label></div>}</section><aside className="qa-pane"><div className="qa-heading"><span>阅读提问</span><small>{loading ? "正在读取文件…" : fileName || "先上传文件"}</small></div>{loading && <div className="loading-line"><LoaderCircle size={15}/> 正在读取文件</div>}{!loading && !selectedText && <div className="selection-empty"><Sparkles size={20}/><p>在左侧 PDF 中拖选一段文字，问题会根据你的选区生成。</p></div>}{selectedText && <><div className="selected-quote">“{selectedText.slice(0, 260)}{selectedText.length > 260 ? "…" : ""}”</div><button className="ask-button" disabled={generating} onClick={generateQuestions}><Sparkles size={15}/> {generating ? "正在生成问题…" : "根据选中内容生成问题"}</button></>}{cards.slice(activeStart).map((card, visibleIndex) => { const index = activeStart + visibleIndex; if (closedCards.includes(index)) return null; return <article className={`qa-card${highlightCard === index ? " card-opening" : ""}`} id={`question-card-${index}`} key={`${index}-${card.question}`}><div className="qa-card-header"><h2>{card.question}</h2><button className="close-card" aria-label="关闭问题卡片" onClick={() => { setClosedCards((items) => [...items, index]); setOpenCard((current) => current === index ? null : current); }}>×</button></div><textarea className="card-answer" disabled={card.submitted} value={card.answer} onChange={(event) => updateCard(index, { answer: event.target.value })} placeholder="用自己的话回答…"/><div className="card-actions"><button className="answer-button icon-action" aria-label={card.submitted ? "已提交" : "提交答案"} disabled={!card.answer.trim() || card.submitted} onClick={() => updateCard(index, { submitted: true })}><Check size={16}/></button><button className="reference-button icon-action" aria-label={card.showReference ? "隐藏答案" : "查看答案"} onClick={() => updateCard(index, { showReference: !card.showReference })}><Eye size={16} fill={card.showReference ? "currentColor" : "none"}/></button><button className="reference-button" aria-label={card.favorite ? "取消收藏" : "收藏问题"} onClick={() => saveCard(index)}><Heart size={15} fill={card.favorite ? "currentColor" : "none"}/></button></div>{card.showReference && <div className="card-reference"><div className="reference-label">参考答案</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => setCurrentPage(card.page)}><MapPin size={13}/> 原文第 {card.page} 页</button></div>}</article>; })}</aside></div></main>;
+  const { t } = useTranslation(); const text = t.readingRecord;
+  const [previewUrl, setPreviewUrl] = useState("");
+  const previewRef = useRef("");
+  const [fileName, setFileName] = useState("");
+  const [reading, setReading] = useState<ReadingView | null>(null);
+  const active = useRef<ReadingAutosave | null>(null);
+  const sequence = useRef(0);
+  const [scope, setScope] = useState<'guest' | 'account'>('guest');
+  const [selectedText, setSelectedText] = useState("");
+  const [selectionTop, setSelectionTop] = useState(16);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [restored, setRestored] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [highlightCard, setHighlightCard] = useState<string | null>(null);
+  const cards = reading?.document.state.cards || [];
+  const currentPage = reading?.document.state.currentPage || 1;
+  const scale = reading?.document.state.scale || 1.25;
+  const patch = useCallback((update: Partial<ReadingState>, immediate = false) => {
+    const session = active.current;
+    if (session) session.update({ ...session.document.state, ...update }, immediate);
+  }, []);
+  const onPageChange = useCallback((page: number) => patch({ currentPage: page }), [patch]);
+  const onScaleChange = useCallback((value: number) => patch({ scale: value }), [patch]);
+  useEffect(() => {
+    const flush = () => { void active.current?.flush(); };
+    const online = () => { void active.current?.flush(); };
+    const leave = (event: BeforeUnloadEvent) => {
+      if (active.current?.dirty) { flush(); event.preventDefault(); event.returnValue = ''; }
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('online', online);
+    window.addEventListener('beforeunload', leave);
+    return () => {
+      sequence.current++;
+      active.current?.dispose();
+      URL.revokeObjectURL(previewRef.current);
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('online', online);
+      window.removeEventListener('beforeunload', leave);
+    };
+  }, []);
+  async function upload(file?: File) {
+    if (!file) return;
+    const request = ++sequence.current;
+    setLoading(true); setError(""); setGenerating(false);
+    await active.current?.flush();
+    try {
+      const response = await fetch('/api/reading/parse', {
+        method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file,
+      });
+      if (!response.ok) throw new Error('open failed');
+      const data = await response.json() as { document: ReadingDocument; scope: 'guest' | 'account' };
+      if (sequence.current !== request) return;
+      active.current?.dispose();
+      let session: ReadingAutosave | undefined;
+      session = new ReadingAutosave(data.document, view => {
+        if ((!session && sequence.current === request) || active.current === session) setReading(view);
+      });
+      active.current = session;
+      URL.revokeObjectURL(previewRef.current);
+      previewRef.current = URL.createObjectURL(file);
+      setPreviewUrl(previewRef.current); setFileName(file.name); setScope(data.scope);
+      setSelectedText(''); setHighlightCard(null);
+      setRestored(data.document.revision > 0 || session.document.state.cards.length > 0);
+    } catch { if (sequence.current === request) setError(text.openFailed); }
+    finally { if (sequence.current === request) setLoading(false); }
+  }
+  async function generateQuestions() {
+    const session = active.current;
+    if (!session || !selectedText || generating || loading) return;
+    const request = sequence.current;
+    const sourceText = selectedText; const page = currentPage; const top = selectionTop;
+    setGenerating(true); setError('');
+    try {
+      const response = await fetch('/api/reading/questions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: sourceText, count: 3, difficulty: 'deep' }),
+      });
+      const data = await response.json();
+      if (!response.ok || !Array.isArray(data.questions) || !data.questions.length) throw new Error('generation failed');
+      if (sequence.current !== request || active.current !== session) return;
+      const next: ReadingCard[] = data.questions.map((item: { question: string; referenceAnswer: string }, offset: number) => ({
+        id: crypto.randomUUID(), createdAt: new Date().toISOString(), question: item.question,
+        referenceAnswer: item.referenceAnswer || text.noReference, sourceText, page, top: top + offset * 30,
+        answer: '', submitted: false, showReference: false, favorite: true, closed: false,
+      }));
+      session.update({ ...session.document.state, cards: [...session.document.state.cards, ...next] }, true);
+    } catch { if (sequence.current === request) setError(text.generateFailed); }
+    finally { if (sequence.current === request) setGenerating(false); }
+  }
+  function updateCard(id: string, update: Partial<ReadingCard>, immediate = false) {
+    const session = active.current;
+    if (session) session.update({ ...session.document.state, cards: session.document.state.cards.map(card => card.id === id ? { ...card, ...update } : card) }, immediate);
+  }
+  function markerClick(index: number) {
+    const card = active.current?.document.state.cards[index];
+    if (!card) return;
+    updateCard(card.id, { closed: !card.closed }, true);
+    if (card.closed) {
+      setHighlightCard(card.id);
+      window.setTimeout(() => setHighlightCard(current => current === card.id ? null : current), 1000);
+      requestAnimationFrame(() => document.getElementById(`question-card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  }
+  const input = () => <input data-testid="reading-file" type="file" accept=".pdf,.epub" disabled={loading}
+    onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} />;
+  return <main className="simple-reader">
+    <header className="simple-header">
+      <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
+      <div className="page-indicator">{text.page.replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
+      <label className="upload-button"><FileUp size={15}/>{fileName ? text.changeFile : text.upload}{input()}</label>
+    </header>
+    <div className="reader-columns">
+      <section className="pdf-pane">
+        {previewUrl && reading ? <PdfViewer key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale}
+          onScaleChange={onScaleChange} onPageChange={onPageChange}
+          onTextSelect={(value, page, top) => { setSelectedText(value); onPageChange(page); setSelectionTop(top); }}
+          markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
+          onMarkerClick={markerClick}/>
+          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><label className="empty-upload">{text.chooseFile}{input()}</label></div>}
+      </section>
+      <aside className="qa-pane">
+        <div className="qa-heading"><span>{text.questions}</span><small>{loading ? text.loading : fileName || text.firstUpload}</small></div>
+        {error && <p role="alert">{error}</p>}
+        {reading && <div className="reading-save-state" data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
+          <p role={reading.status === 'error' || reading.status === 'conflict' ? 'alert' : 'status'}>{text[reading.status]}</p>
+          {reading.status === 'error' && <button onClick={() => void active.current?.flush()}>{text.retry}</button>}
+          {reading.status === 'conflict' && <button onClick={() => void active.current?.reloadRemote().catch(() => setError(text.error))}>{text.reload}</button>}
+          {!reading.localBackupAvailable && <p role="alert">{text.cacheUnavailable}</p>}
+          <small>{text[scope]}</small>{restored && <small>{text.restored}</small>}
+        </div>}
+        {loading && <div className="loading-line"><LoaderCircle size={15}/>{text.loading}</div>}
+        {!loading && !selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}
+        {selectedText && <><div className="selected-quote">“{selectedText.slice(0,260)}{selectedText.length > 260 ? '…' : ''}”</div><button className="ask-button" disabled={generating || loading || reading?.status === 'conflict'} onClick={generateQuestions}><Sparkles size={15}/>{generating ? text.generating : text.generate}</button></>}
+        {cards.map(card => card.closed ? null : <article data-testid="reading-card" data-card-id={card.id} className={`qa-card${highlightCard === card.id ? ' card-opening' : ''}`} id={`question-card-${card.id}`} key={card.id}>
+          <div className="qa-card-header"><h2>{card.question}</h2><button className="close-card" aria-label={text.close} disabled={loading} onClick={() => updateCard(card.id, { closed: true }, true)}>×</button></div>
+          <textarea className="card-answer" aria-label={text.answerPlaceholder} disabled={loading || card.submitted} value={card.answer} onChange={event => updateCard(card.id, { answer: event.target.value })} onBlur={() => void active.current?.flush()} placeholder={text.answerPlaceholder}/>
+          <div className="card-actions">
+            <button className="answer-button icon-action" aria-label={card.submitted ? text.submitted : text.submit} disabled={loading || !card.answer.trim() || card.submitted} onClick={() => updateCard(card.id, { submitted: true }, true)}><Check size={16}/></button>
+            <button className="reference-button icon-action" disabled={loading} aria-label={card.showReference ? text.hideReference : text.showReference} onClick={() => updateCard(card.id, { showReference: !card.showReference }, true)}><Eye size={16} fill={card.showReference ? 'currentColor' : 'none'}/></button>
+            <button className="reference-button" disabled={loading} aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={() => updateCard(card.id, { favorite: !card.favorite }, true)}><Heart size={15} fill={card.favorite ? 'currentColor' : 'none'}/></button>
+          </div>
+          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => onPageChange(card.page)}><MapPin size={13}/>{text.sourcePage.replace('{page}', String(card.page))}</button></div>}
+        </article>)}
+      </aside>
+    </div>
+  </main>;
 }

@@ -1,0 +1,51 @@
+import { createHash } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { db, readingDocument } from '@libs/database';
+import { emptyReadingState, readingStateSchema, type ReadingDocument, type ReadingState, type ReadingCard } from './session';
+
+export const fileFingerprint = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+export const documentId = (ownerId: string, fingerprint: string) =>
+  createHash('sha256').update(`${ownerId}\0${fingerprint}`).digest('hex');
+const owned = (ownerId: string, id: string) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id));
+function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
+  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as 'pdf' | 'epub', revision: row.revision, state: readingStateSchema.parse(row.state) };
+}
+export async function getReadingDocument(ownerId: string, id: string) {
+  const [row] = await db.select().from(readingDocument).where(owned(ownerId, id)).limit(1);
+  return row ? present(row) : null;
+}
+export function legacyToCard(row: { id: string; question: string; answer: string; evaluation: unknown; createdAt?: Date | string }): ReadingCard {
+  const value = (row.evaluation || {}) as Record<string, unknown>;
+  const hash = createHash('sha256').update(`legacy:${row.id}`).digest('hex');
+  const stableId = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`;
+  const createdAt = row.createdAt && Number.isFinite(new Date(row.createdAt).getTime()) ? new Date(row.createdAt).toISOString() : new Date().toISOString();
+  return {
+    id: /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(row.id) ? row.id : stableId, createdAt, question: row.question,
+    answer: row.answer || '', referenceAnswer: String(value.referenceAnswer || ''), sourceText: String(value.sourceText || ''),
+    page: Number(value.page) || 1, top: Math.max(0, Number(value.top) || 0),
+    favorite: value.favorite !== false, submitted: value.submitted === true,
+    showReference: value.showReference === true, closed: false,
+  };
+}
+export async function openReadingDocument(ownerId: string, fingerprint: string, title: string, format: 'pdf' | 'epub') {
+  const id = documentId(ownerId, fingerprint);
+  const existing = await getReadingDocument(ownerId, id);
+  if (existing) return existing;
+  const state = emptyReadingState();
+  // A filename alone cannot prove file identity. Legacy records require explicit
+  // local import so different documents with the same name never inherit cards.
+  readingStateSchema.parse(state);
+  await db.insert(readingDocument).values({ id, ownerId, fingerprint, title, format, state })
+    .onConflictDoNothing({ target: readingDocument.id });
+  return (await getReadingDocument(ownerId, id))!;
+}
+export async function saveReadingDocument(ownerId: string, id: string, revision: number, state: ReadingState) {
+  const [row] = await db.update(readingDocument).set({ state: readingStateSchema.parse(state), revision: revision + 1, updatedAt: new Date() })
+    .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
+  if (row) return { status: 'saved' as const, document: present(row) };
+  return { status: (await getReadingDocument(ownerId, id)) ? 'conflict' as const : 'missing' as const };
+}
+export async function listReadingDocuments(ownerId: string) {
+  const rows = await db.select().from(readingDocument).where(eq(readingDocument.ownerId, ownerId));
+  return rows.map(present);
+}

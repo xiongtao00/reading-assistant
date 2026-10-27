@@ -1,0 +1,37 @@
+import { z } from 'zod';
+import { getReadingDocument, saveReadingDocument } from '@libs/reading/documents';
+import { readingStateSchema } from '@libs/reading/session';
+import { readingConfig } from '@libs/reading/session';
+import { readingOwner, allowReadingWrite, readingJson } from '@/components/reading/server-owner';
+export const runtime = 'nodejs';
+const payloadSchema = z.object({ revision: z.number().int().min(0), state: readingStateSchema });
+async function resolve(request: Request, params: Promise<{ id: string }>) {
+  const { id } = await params;
+  if (!/^[0-9a-f]{64}$/.test(id)) return null;
+  return { id, owner: await readingOwner(request) };
+}
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    const access = await resolve(request, context.params);
+    const document = access && await getReadingDocument(access.owner.id, access.id);
+    return document ? readingJson({ document }) : readingJson({ code: 'not_found' }, 404);
+  } catch (error) { console.error('reading load failed', error); return readingJson({ code: 'storage_unavailable' }, 503); }
+}
+export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!allowReadingWrite(request)) return readingJson({ code: 'forbidden' }, 403);
+  try {
+    if (Number(request.headers.get('content-length')) > readingConfig.maxStateBytes) return readingJson({ code: 'too_large' }, 413);
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > readingConfig.maxStateBytes) return readingJson({ code: 'too_large' }, 413);
+    const parsed = payloadSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return readingJson({ code: 'invalid_request' }, 400);
+    const access = await resolve(request, context.params);
+    if (!access) return readingJson({ code: 'not_found' }, 404);
+    const result = await saveReadingDocument(access.owner.id, access.id, parsed.data.revision, parsed.data.state);
+    return result.status === 'saved' ? readingJson({ document: result.document })
+      : readingJson({ code: result.status }, result.status === 'conflict' ? 409 : 404);
+  } catch (error) {
+    if (error instanceof SyntaxError) return readingJson({ code: 'invalid_request' }, 400);
+    console.error('reading save failed', error); return readingJson({ code: 'storage_unavailable' }, 503);
+  }
+}

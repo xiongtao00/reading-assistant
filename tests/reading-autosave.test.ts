@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ReadingAutosave, type ReadingView } from '../libs/reading/autosave';
+import { emptyReadingState, type ReadingDocument } from '../libs/reading/session';
+const storage = () => {
+  const values = new Map<string,string>();
+  return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) };
+};
+const document = (): ReadingDocument => ({ id: 'doc-a', title: 'test.pdf', fingerprint: 'hash', format: 'pdf', revision: 0, state: emptyReadingState() });
+const response = (revision: number) => new Response(JSON.stringify({ document: { ...document(), revision } }), { status: 200 });
+beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+describe('durable autosave queue', () => {
+  it('debounces edits and saves the latest draft', async () => {
+    const fetch = vi.fn().mockResolvedValue(response(1)); vi.stubGlobal('fetch', fetch);
+    let view: ReadingView | undefined;
+    const session = new ReadingAutosave(document(), value => { view = value; });
+    session.update({ ...session.document.state, currentPage: 2 });
+    session.update({ ...session.document.state, currentPage: 3 });
+    expect(fetch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).state.currentPage).toBe(3);
+    expect(view?.status).toBe('saved');
+  });
+  it('serializes an edit made during a save using the returned revision', async () => {
+    let finish!: (value: Response) => void;
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(response(2));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 2 }, true);
+    session.update({ ...session.document.state, currentPage: 4 });
+    finish(response(1)); await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const second = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(second.revision).toBe(1); expect(second.state.currentPage).toBe(4);
+    expect(session.status).toBe('saved');
+  });
+  it('keeps failed changes across a reload and retries successfully', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 9 }); await session.flush();
+    expect(session.status).toBe('error');
+    const restored = new ReadingAutosave(document(), () => {});
+    expect(restored.document.state.currentPage).toBe(9);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(1)));
+    await restored.flush(); expect(restored.status).toBe('saved');
+    expect(new ReadingAutosave({ ...document(), revision: 1, state: restored.document.state }, () => {}).status).toBe('saved');
+  });
+  it('never overwrites a newer server revision on restore or retry', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 409 })));
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 3 }); await session.flush();
+    expect(session.status).toBe('conflict');
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const restored = new ReadingAutosave({ ...document(), revision: 1 }, () => {});
+    await restored.flush(); expect(fetch).not.toHaveBeenCalled();
+    expect(restored.document.state.currentPage).toBe(3); expect(restored.status).toBe('conflict');
+  });
+  it('keeps drafts for another document isolated when responses arrive late', async () => {
+    let finish!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })));
+    const first = new ReadingAutosave(document(), () => {});
+    first.update({ ...first.document.state, currentPage: 5 }, true); first.dispose();
+    const next = new ReadingAutosave({ ...document(), id: 'doc-b' }, () => {});
+    finish(response(1)); await vi.advanceTimersByTimeAsync(0);
+    expect(next.document.state.currentPage).toBe(1); expect(next.document.revision).toBe(0);
+  });
+  it('a late response never deletes a reopened session draft for the same document', async () => {
+    let finish!: (value: Response) => void;
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })));
+    const old = new ReadingAutosave(document(), () => {});
+    old.update({ ...old.document.state, currentPage: 2 }, true); old.dispose();
+    const reopened = new ReadingAutosave(document(), () => {});
+    reopened.update({ ...reopened.document.state, currentPage: 9 });
+    finish(response(1)); await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(sessionStorage.getItem('reading-draft-v1:doc-a')!).state.currentPage).toBe(9);
+    expect(JSON.parse(localStorage.getItem('reading-draft-v1:doc-a')!).state.currentPage).toBe(9);
+  });
+  it('continues server saving and reports when local storage is unavailable', async () => {
+    vi.stubGlobal('sessionStorage', { ...storage(), setItem: () => { throw new Error('quota'); } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(1)));
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 2 });
+    expect(session.localBackupAvailable).toBe(false);
+    await session.flush(); expect(session.status).toBe('saved');
+  });
+});

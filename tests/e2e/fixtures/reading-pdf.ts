@@ -1,8 +1,8 @@
 /** Small real PDF with selectable text, generated locally without external fixtures. */
-export function readingPdf(label = 'Reading persistence test') {
+export function readingPdf(label = 'Reading persistence test', pageCount = 3) {
   const objects = ['', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
   const pages: number[] = [];
-  for (let page = 1; page <= 3; page++) {
+  for (let page = 1; page <= pageCount; page++) {
     const text = `${label.replace(/[^a-zA-Z0-9 ]/g, '')} page ${page}: Explain the main idea using your own words.`;
     const stream = `BT /F1 14 Tf 45 720 Td (${text}) Tj ET`;
     objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
@@ -11,7 +11,7 @@ export function readingPdf(label = 'Reading persistence test') {
     pages.push(objects.length);
   }
   objects[0] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objects[1] = `<< /Type /Pages /Kids [${pages.map(id => `${id} 0 R`).join(' ')}] /Count 3 >>`;
+  objects[1] = `<< /Type /Pages /Kids [${pages.map(id => `${id} 0 R`).join(' ')}] /Count ${pageCount} >>`;
   let pdf = '%PDF-1.4\n'; const offsets = [0];
   objects.forEach((object, index) => { offsets.push(Buffer.byteLength(pdf)); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
   const start = Buffer.byteLength(pdf);

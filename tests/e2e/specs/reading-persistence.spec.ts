@@ -8,6 +8,7 @@ async function openFile(page: Page, buffer: Buffer, name = 'reading.pdf') {
   const previous = await page.locator('.pdf-text-layer').count() ? await page.locator('.pdf-text-layer').first().elementHandle() : null;
   const previousId = await status(page).count() ? await status(page).getAttribute('data-document-id') : null;
   const opened = page.waitForResponse(response => response.url().endsWith('/api/reading/parse'));
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
   await page.getByTestId('reading-file').first().setInputFiles({ name, mimeType: 'application/pdf', buffer });
   const response = await opened; expect(response.ok()).toBeTruthy();
   const documentId = (await response.json()).document.id;
@@ -446,4 +447,97 @@ test('reader hides redundant controls and gives all card actions matching dimens
   }));
   expect(styles).toHaveLength(3);
   expect(styles[0]).toEqual(styles[1]); expect(styles[1]).toEqual(styles[2]);
+});
+
+test('long PDFs allocate only nearby bitmaps and keep distant pages selectable after rapid zoom', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/zh-CN'); await openFile(page, readingPdf(`Long book ${Date.now()}`, 150));
+  const viewer = page.locator('.pdf-canvas-viewer');
+  await expect(viewer.locator('.pdf-page')).toHaveCount(150);
+  const allocated = () => viewer.locator('canvas').evaluateAll(canvases => canvases.filter(canvas => canvas.width > 0).length);
+  await expect.poll(allocated).toBeGreaterThan(0);
+  expect(await allocated()).toBeLessThanOrEqual(5);
+  const initialGeometry = await viewer.locator('.pdf-page').evaluateAll(pages => pages.map(page => (page as HTMLElement).offsetHeight));
+  // Multiple changes in one gesture burst should only paint the final resolution.
+  await viewer.evaluate(root => {
+    for (let i = 0; i < 12; i++) root.dispatchEvent(new WheelEvent('wheel', { deltaY: -15, ctrlKey: true, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(async () => Number(await viewer.locator('.pdf-page canvas').first().getAttribute('data-render-scale'))).toBeGreaterThan(1.75);
+  expect(await allocated()).toBeLessThanOrEqual(5);
+  await viewer.evaluate(root => {
+    const target = root.querySelectorAll('.pdf-page')[79];
+    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top;
+  });
+  const farPage = viewer.locator('.pdf-page[data-page="80"]');
+  await expect(farPage.locator('.pdf-text-layer span').first()).toBeAttached();
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(80);
+  await expect.poll(() => viewer.locator('.pdf-page canvas').first().evaluate(canvas => (canvas as HTMLCanvasElement).width)).toBe(0);
+  expect(await allocated()).toBeLessThanOrEqual(5);
+  expect(await viewer.locator('.pdf-page').evaluateAll(pages => pages.map(page => (page as HTMLElement).offsetHeight))).toEqual(initialGeometry);
+  const bounds = await farPage.locator('canvas').evaluate(canvas => ({ bitmap: (canvas as HTMLCanvasElement).width, displayed: canvas.getBoundingClientRect().width, dpr: devicePixelRatio }));
+  expect(bounds.bitmap).toBeCloseTo(bounds.displayed * bounds.dpr, 0);
+  await farPage.locator('.pdf-text-layer span').first().evaluate(span => {
+    const range = document.createRange(); range.selectNodeContents(span);
+    window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
+    span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await expect(page.locator('.selected-quote')).toContainText('page 80');
+  await viewer.evaluate(root => { root.scrollTop = 0; });
+  await expect(viewer.locator('.pdf-page[data-page="1"] .pdf-text-layer span').first()).toBeAttached();
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(1);
+  expect(await allocated()).toBeLessThanOrEqual(5);
+  expect(errors).toEqual([]);
+});
+
+test('zoom preserves the mouse anchor on a distant page through continuous zoom and horizontal scrolling', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, readingPdf(`Anchor book ${Date.now()}`, 150));
+  const viewer = page.locator('.pdf-canvas-viewer');
+  for (let i = 0; i < 3; i++) await page.locator('.pdf-zoom-controls button').last().click();
+  const anchor = await viewer.evaluate(root => {
+    const target = root.querySelectorAll('.pdf-page')[79];
+    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top + 60;
+    root.scrollLeft = 60;
+    const bounds = root.getBoundingClientRect(), rect = target.getBoundingClientRect();
+    const point = { x: bounds.left + root.clientWidth * .6, y: bounds.top + root.clientHeight * .5 };
+    return { point, x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height };
+  });
+  const drift = () => viewer.evaluate((root, anchor) => {
+    const rect = root.querySelectorAll('.pdf-page')[79].getBoundingClientRect();
+    return Math.max(Math.abs(rect.left + anchor.x * rect.width - anchor.point.x), Math.abs(rect.top + anchor.y * rect.height - anchor.point.y));
+  }, anchor);
+  for (const deltaY of [-50, -30, 30, 50]) {
+    await viewer.evaluate((root, { deltaY, point }) => root.dispatchEvent(new WheelEvent('wheel', {
+      deltaY, ctrlKey: true, clientX: point.x, clientY: point.y, bubbles: true, cancelable: true,
+    })), { deltaY, point: anchor.point });
+    await expect.poll(drift).toBeLessThan(2);
+  }
+  // Consecutive native events can arrive before React commits any render.
+  await viewer.evaluate((root, point) => {
+    for (const deltaY of [-10, -10, -10, 10, 10, 10]) root.dispatchEvent(new WheelEvent('wheel', {
+      deltaY, ctrlKey: true, clientX: point.x, clientY: point.y, bubbles: true, cancelable: true,
+    }));
+  }, anchor.point);
+  await expect.poll(drift).toBeLessThan(3);
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(80);
+  await expect(viewer.locator('.pdf-page[data-page="80"] .pdf-text-layer span').first()).toBeAttached();
+});
+
+test('toolbar zoom preserves the reading viewport center instead of the top of the document', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, readingPdf(`Toolbar anchor ${Date.now()}`, 60));
+  const viewer = page.locator('.pdf-canvas-viewer');
+  const anchor = await viewer.evaluate(root => {
+    const target = root.querySelectorAll('.pdf-page')[39];
+    root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top + 60;
+    const bounds = root.getBoundingClientRect(), rect = target.getBoundingClientRect();
+    const y = bounds.top + root.clientHeight / 2;
+    return { fraction: (y - rect.top) / rect.height, y };
+  });
+  for (const direction of ['last', 'last', 'first', 'first'] as const) {
+    await page.locator('.pdf-zoom-controls button')[direction]().click();
+    await expect.poll(() => viewer.evaluate((root, anchor) => {
+      const rect = root.querySelectorAll('.pdf-page')[39].getBoundingClientRect();
+      return Math.abs(rect.top + anchor.fraction * rect.height - anchor.y);
+    }, anchor)).toBeLessThan(2);
+  }
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(40);
 });

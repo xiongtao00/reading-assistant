@@ -1,15 +1,19 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "@/hooks/use-translation";
+import { zoomPdfAtPoint, type PdfZoomPoint } from "./pdf-zoom";
 import { attachPdfZoomGestures } from "./pdf-gestures";
-import type { PDFPageProxy, RenderTask, PDFDocumentLoadingTask } from "pdfjs-dist";
+import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";
+import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
 export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
-  const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markersRef = useRef(markers); const markerClickRef = useRef(onMarkerClick); markersRef.current = markers; markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
+  const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markerClickRef = useRef(onMarkerClick); markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
-  const setScale = (value: number | ((previous: number) => number)) => {
+  const setScale = (value: number | ((previous: number) => number), point?: PdfZoomPoint) => {
     const next = typeof value === "function" ? value(scaleRef.current) : value;
+    if (next === scaleRef.current) return;
+    if (host.current) zoomPdfAtPoint(host.current, pages.current, next, point);
     scaleRef.current = next;
     scaleChangeRef.current(next);
   };
@@ -18,40 +22,64 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
   scaleRef.current = scale;
   useEffect(() => {
     if (!host.current) return;
-    return attachPdfZoomGestures(host.current, () => scaleRef.current, (value) => {
-      scaleRef.current = value;
-      setScale(value);
-    });
+    return attachPdfZoomGestures(host.current, () => scaleRef.current, setScale);
   }, []);
   const [renderVersion, setRenderVersion] = useState(0);
-  const renderEntries = useRef<Array<{ page: PDFPageProxy; canvas: HTMLCanvasElement }>>([]);
-  const renderTasks = useRef<RenderTask[]>([]);
-  useEffect(() => { let cancelled = false; let loadingTask: PDFDocumentLoadingTask | undefined; (async () => { if (!host.current) return; const pdfjs = await import("pdfjs-dist"); pdfjs.GlobalWorkerOptions.workerSrc = "/pdf/pdf.worker.min.mjs"; if (cancelled || !host.current) return; host.current.replaceChildren(); pages.current = []; renderEntries.current = []; loadingTask = pdfjs.getDocument(src); const pdf = await loadingTask.promise; if (cancelled) return; const entries: Array<{ number: number; page: any; wrapper: HTMLDivElement; canvas: HTMLCanvasElement; viewport: any }> = [];
-    for (let number = 1; number <= pdf.numPages; number++) { const page = await pdf.getPage(number); if (cancelled || !host.current) return; const viewport = page.getViewport({ scale: 1.25 }); const wrapper = document.createElement("div"); wrapper.className = "pdf-page"; wrapper.dataset.page = String(number); wrapper.style.width = `${viewport.width}px`; wrapper.style.height = `${viewport.height}px`; wrapper.style.setProperty("--total-scale-factor", String(viewport.scale)); const canvas = document.createElement("canvas"); canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`; renderEntries.current.push({ page, canvas }); entries.push({ number, page, wrapper, canvas, viewport }); host.current.append(wrapper); pages.current.push(wrapper); }
-    setPageCount(pdf.numPages); setRenderVersion((value) => value + 1);
-    for (const { number, page, wrapper, canvas, viewport } of entries) { wrapper.append(canvas); const pageMarkers = markersRef.current.filter((marker) => marker.page === number && marker.active); pageMarkers.forEach((marker) => { const pin = document.createElement("button"); pin.className = `pdf-card-marker${marker.open ? " is-open" : ""}`; pin.textContent = "♥"; pin.title = t.readingRecord.markerTitle; pin.style.top = `${marker.top}px`; pin.addEventListener("click", () => markerClickRef.current?.(marker.index)); wrapper.append(pin); }); const textContent = await page.getTextContent(); if (cancelled) return; const textLayer = document.createElement("div"); textLayer.className = "pdf-text-layer"; wrapper.append(textLayer); const layer = new pdfjs.TextLayer({ textContentSource: textContent, container: textLayer, viewport }); await layer.render(); textLayer.addEventListener("mouseup", () => { const selection = window.getSelection(); const text = selection?.toString().trim(); const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null; const wrapperRect = wrapper.getBoundingClientRect(); if (text) textSelectRef.current(text, number, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / wrapper.offsetWidth))); }); }
-  })().catch((error) => { if (!cancelled) console.error("PDF viewer failed", error); }); return () => { cancelled = true; renderTasks.current.forEach((task) => task.cancel()); void loadingTask?.destroy(); }; }, [src]);
+  const markerNodes = useRef<HTMLButtonElement[]>([]);
+  const renderer = useRef<ReturnType<typeof attachPdfPageRendering> | null>(null);
   useEffect(() => {
-    // CSS zoom keeps selection geometry stable; redraw the bitmap at its displayed
-    // resolution so zooming never stretches a low-resolution canvas.
-    renderTasks.current.forEach((task) => task.cancel());
-    const tasks = renderEntries.current.map(({ page, canvas }) => {
-      const viewport = page.getViewport({ scale: 1.25 });
-      const outputScale = (window.devicePixelRatio || 1) * scale / 1.25;
-      canvas.width = Math.ceil(viewport.width * outputScale);
-      canvas.height = Math.ceil(viewport.height * outputScale);
-      const task = page.render({
-        canvas, canvasContext: canvas.getContext("2d")!, viewport,
-        transform: [outputScale, 0, 0, outputScale, 0, 0],
-      });
-      void task.promise.catch((error) => {
-        if (error.name !== "RenderingCancelledException") console.error("PDF page render failed", error);
-      });
-      return task;
-    });
-    renderTasks.current = tasks;
-    return () => tasks.forEach((task) => task.cancel());
-  }, [scale, renderVersion]);
+    let cancelled = false;
+    let loadingTask: PDFDocumentLoadingTask | undefined;
+    (async () => {
+      const pdfjs = await import("pdfjs-dist");
+      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf/pdf.worker.min.mjs";
+      if (cancelled || !host.current) return;
+      const root = host.current;
+      root.replaceChildren(); pages.current = [];
+      loadingTask = pdfjs.getDocument(src);
+      const pdf = await loadingTask.promise;
+      if (cancelled) return;
+      const entries: PdfRenderEntry[] = [];
+      // Reserve exact page geometry up front so lazy painting never moves later pages.
+      for (let number = 1; number <= pdf.numPages; number++) {
+        const page = await pdf.getPage(number);
+        if (cancelled) return;
+        const viewport = page.getViewport({ scale: 1.25 });
+        const wrapper = document.createElement("div");
+        wrapper.className = "pdf-page"; wrapper.dataset.page = String(number);
+        wrapper.style.width = `${viewport.width}px`; wrapper.style.height = `${viewport.height}px`;
+        wrapper.style.setProperty("--total-scale-factor", String(viewport.scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 0;
+        canvas.style.width = `${viewport.width}px`; canvas.style.height = `${viewport.height}px`;
+        wrapper.append(canvas); root.append(wrapper); pages.current.push(wrapper);
+        entries.push({ page, wrapper, canvas, loadText: async isCurrent => {
+          if (wrapper.querySelector(".pdf-text-layer")) return;
+          const textContent = await page.getTextContent();
+          if (!isCurrent()) return;
+          const textLayer = document.createElement("div"); textLayer.className = "pdf-text-layer";
+          const layer = new pdfjs.TextLayer({ textContentSource: textContent, container: textLayer, viewport });
+          await layer.render();
+          if (!isCurrent()) return;
+          textLayer.addEventListener("mouseup", () => {
+            const selection = window.getSelection(); const text = selection?.toString().trim();
+            const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
+            const wrapperRect = wrapper.getBoundingClientRect();
+            if (text) textSelectRef.current(text, number, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / wrapper.offsetWidth)));
+          });
+          wrapper.append(textLayer);
+        } });
+      }
+      renderer.current = attachPdfPageRendering(root, entries, scaleRef.current);
+      setPageCount(pdf.numPages); setRenderVersion(value => value + 1);
+    })().catch(error => { if (!cancelled) console.error("PDF viewer failed", error); });
+    return () => {
+      cancelled = true;
+      renderer.current?.dispose(); renderer.current = null;
+      void loadingTask?.destroy();
+    };
+  }, [src]);
+  useEffect(() => { renderer.current?.setScale(scale); }, [scale]);
   function scrollToPage(number: number) {
     const root = host.current, page = pages.current[number - 1];
     if (root && page) root.scrollTo({ top: Math.max(0, root.scrollTop + page.getBoundingClientRect().top - root.getBoundingClientRect().top - 12), behavior: "instant" });
@@ -61,19 +89,18 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
   useEffect(() => { if (renderVersion) scrollToPage(currentPageRef.current); }, [renderVersion]);
   useEffect(() => { if (pageRequest) scrollToPage(pageRequest.page); }, [pageRequest]);
   useEffect(() => {
-    pages.current.forEach((wrapper) => {
-      wrapper.querySelectorAll(".pdf-card-marker").forEach((node) => node.remove());
-      const page = Number(wrapper.dataset.page);
-      markers.filter((marker) => marker.page === page && marker.active).forEach((marker, markerIndex) => {
-        const pin = document.createElement("button");
-        pin.className = `pdf-card-marker${marker.open ? " is-open" : ""}`;
-        pin.textContent = "♥";
-        pin.title = t.readingRecord.markerTitle;
-        pin.style.top = `${marker.top}px`;
-        pin.addEventListener("click", () => markerClickRef.current?.(marker.index));
-        wrapper.append(pin);
-      });
-    });
+    markerNodes.current.forEach(node => node.remove());
+    markerNodes.current = [];
+    for (const marker of markers) {
+      const wrapper = pages.current[marker.page - 1];
+      if (!marker.active || !wrapper) continue;
+      const pin = document.createElement("button");
+      pin.className = `pdf-card-marker${marker.open ? " is-open" : ""}`;
+      pin.textContent = "♥"; pin.title = t.readingRecord.markerTitle;
+      pin.style.top = `${marker.top}px`;
+      pin.addEventListener("click", () => markerClickRef.current?.(marker.index));
+      wrapper.append(pin); markerNodes.current.push(pin);
+    }
   }, [markers, pageCount]);
   useEffect(() => {
     const root = host.current; if (!root) return;

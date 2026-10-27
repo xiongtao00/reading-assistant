@@ -2,6 +2,10 @@ import type { Locale } from './types'
 
 export const zhCN: Locale = {
   readingRecord: {
+    addFiles: "打开文件",
+    openFiles: "已打开的文件",
+    closeFileNamed: "关闭 {name}",
+
     closeFile: "关闭文件",
     fileCacheFailed: "当前浏览器无法缓存文件，刷新后需要重新选择文件。",
     restoreFailed: "上次打开的文件恢复失败，可以重试或重新选择文件。",

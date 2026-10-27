@@ -2,6 +2,10 @@ import type { Locale } from './types'
 
 export const en: Locale = {
   readingRecord: {
+    addFiles: "Open files",
+    openFiles: "Open documents",
+    closeFileNamed: "Close {name}",
+
     closeFile: "Close file",
     fileCacheFailed: "The file could not be cached in this browser. Select it again after refreshing.",
     restoreFailed: "Could not restore the previous file. Retry or select a file.",

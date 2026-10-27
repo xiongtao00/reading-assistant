@@ -1,7 +1,9 @@
-/** Browser-only cache of the active file. Server ownership is checked before display. */
+/** Browser-only cache of open files. Server ownership is checked before display. */
 const databaseName = 'reading-files-v1';
 const storeName = 'files';
 const activeKey = 'reading-active-file-v1';
+const workspaceKey = 'reading-workspace-v2';
+export type CachedWorkspace = { ids: string[]; activeId: string | null };
 export type CachedReadingFile = { id: string; documentId: string; name: string; type: string; blob: Blob };
 
 async function database(): Promise<IDBDatabase> {
@@ -34,12 +36,32 @@ export async function cacheReadingFile(file: File, documentId: string): Promise<
   return id;
 }
 export async function removeCachedFile(id: string) { await operation('readwrite', store => store.delete(id)); }
-export async function loadActiveFile(): Promise<CachedReadingFile | null> {
-  const id = activeFileId();
-  if (!id) return null;
+export async function loadCachedFile(id: string): Promise<CachedReadingFile | null> {
   const cached = await operation<CachedReadingFile | undefined>('readonly', store => store.get(id));
   if (!cached || !(cached.blob instanceof Blob) || !/^[0-9a-f]{64}$/.test(cached.documentId) || typeof cached.name !== 'string') {
-    deactivateFile(); return null;
+    return null;
   }
   return cached;
+}
+
+export async function loadActiveFile(): Promise<CachedReadingFile | null> {
+  const id = activeFileId();
+  return id ? loadCachedFile(id) : null;
+}
+export function readCachedWorkspace(): CachedWorkspace {
+  const raw = sessionStorage.getItem(workspaceKey);
+  if (raw) {
+    const value = JSON.parse(raw) as CachedWorkspace;
+    if (!Array.isArray(value.ids) || !value.ids.every(id => typeof id === 'string') ||
+        (value.activeId !== null && typeof value.activeId !== 'string')) throw new Error('Invalid workspace cache');
+    const ids = [...new Set(value.ids)];
+    return { ids, activeId: ids.includes(value.activeId || '') ? value.activeId : ids.at(-1) || null };
+  }
+  const legacyId = activeFileId();
+  return { ids: legacyId ? [legacyId] : [], activeId: legacyId };
+}
+export function writeCachedWorkspace(value: CachedWorkspace) {
+  if (value.ids.length) sessionStorage.setItem(workspaceKey, JSON.stringify(value));
+  else sessionStorage.removeItem(workspaceKey);
+  deactivateFile();
 }

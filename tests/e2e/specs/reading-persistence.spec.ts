@@ -6,10 +6,12 @@ const status = (page: Page) => page.getByTestId('reading-save-state');
 const uniquePdf = () => readingPdf(`Reading record ${Date.now()} ${Math.random().toString(36).slice(2)}`);
 async function openFile(page: Page, buffer: Buffer, name = 'reading.pdf') {
   const previous = await page.locator('.pdf-text-layer').count() ? await page.locator('.pdf-text-layer').first().elementHandle() : null;
+  const previousId = await status(page).count() ? await status(page).getAttribute('data-document-id') : null;
   const opened = page.waitForResponse(response => response.url().endsWith('/api/reading/parse'));
   await page.getByTestId('reading-file').first().setInputFiles({ name, mimeType: 'application/pdf', buffer });
-  expect((await opened).ok()).toBeTruthy();
-  if (previous) await page.waitForFunction(node => !node.isConnected, previous);
+  const response = await opened; expect(response.ok()).toBeTruthy();
+  const documentId = (await response.json()).document.id;
+  if (previous && documentId !== previousId) await page.waitForFunction(node => !node.isConnected, previous);
   await expect(status(page)).toBeVisible();
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
 }
@@ -206,7 +208,7 @@ test('refresh restores the active file automatically; closing saves edits and st
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('关闭前立即保存的修改');
 });
 
-test('refresh restores only the most recently opened file in the current tab', async ({ page }) => {
+test('refresh restores open files and preserves the active file', async ({ page }) => {
   await page.goto('/zh-CN'); await openFile(page, uniquePdf(), 'first.pdf');
   const first = await serverDocument(page);
   await openFile(page, uniquePdf(), 'second.pdf');
@@ -214,6 +216,7 @@ test('refresh restores only the most recently opened file in the current tab', a
   await page.reload();
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
   await expect(page.locator('.qa-heading small')).toHaveText('second.pdf');
+  await expect(page.getByRole('tab')).toHaveCount(2);
   expect((await serverDocument(page)).id).toBe(second.id);
   expect(second.id).not.toBe(first.id);
 });
@@ -236,7 +239,7 @@ test('failed saves block closing and late generated questions cannot reopen a cl
   await page.getByTestId('close-reading-file').click(); release();
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
   await expect(page.getByTestId('reading-card')).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem('reading-active-file-v1'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('reading-workspace-v2'))).toBeNull();
 });
 
 test('cache restoration can retry after a server failure and never bypasses ownership', async ({ page, context }) => {
@@ -252,7 +255,7 @@ test('cache restoration can retry after a server failure and never bypasses owne
   await page.reload();
   await expect(page.getByRole('alert').filter({ hasText: '上次打开的文件恢复失败' })).toBeVisible();
   await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem('reading-active-file-v1'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('reading-workspace-v2'))).toBeNull();
 });
 
 test('unavailable browser file storage warns without preventing normal reading', async ({ page }) => {
@@ -263,4 +266,133 @@ test('unavailable browser file storage warns without preventing normal reading',
   await page.reload();
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
   await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
+});
+
+async function openMultiple(page: Page, files: Array<{ name: string; buffer: Buffer }>) {
+  await page.getByTestId('reading-file').first().setInputFiles(files.map(file => ({ ...file, mimeType: 'application/pdf' })));
+  await expect(page.getByRole('tab')).toHaveCount(files.length);
+  await expect(page.getByRole('tab').last()).toBeEnabled();
+  await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+}
+async function activateTab(page: Page, name: string) {
+  await page.getByRole('tab', { name, exact: true }).click();
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.qa-heading small')).toHaveText(name);
+  await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+}
+async function scrollToPage(page: Page, number: number) {
+  await page.locator('.pdf-canvas-viewer').evaluate((root, index) => {
+    root.scrollTop += root.querySelectorAll('.pdf-page')[index - 1].getBoundingClientRect().top - root.getBoundingClientRect().top;
+  }, number);
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(number);
+}
+
+test('multiple PDFs keep independent answers, page, zoom and selection through switches and refresh', async ({ page }) => {
+  await page.goto('/zh-CN');
+  await openMultiple(page, [{ name: 'alpha.pdf', buffer: uniquePdf() }, { name: 'beta.pdf', buffer: uniquePdf() }]);
+  await activateTab(page, 'alpha.pdf'); await selectAndGenerate(page);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('只属于 alpha 的回答');
+  await page.locator('.pdf-zoom-controls button').last().click(); await scrollToPage(page, 3);
+  const alpha = await serverDocument(page);
+  await activateTab(page, 'beta.pdf'); await selectAndGenerate(page);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('只属于 beta 的回答');
+  await page.locator('.pdf-zoom-controls button').last().click(); await page.locator('.pdf-zoom-controls button').last().click();
+  await scrollToPage(page, 2); const beta = await serverDocument(page);
+  await activateTab(page, 'alpha.pdf');
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('只属于 alpha 的回答');
+  await expect(page.locator('.pdf-zoom-controls span')).toHaveText('120%');
+  expect((await serverDocument(page)).state.currentPage).toBe(3);
+  await expect(page.locator('.selected-quote')).toBeVisible();
+  await expect(status(page)).toHaveAttribute('data-status', 'saved');
+  await page.reload(); await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: 'alpha.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('只属于 alpha 的回答');
+  expect((await serverDocument(page)).id).toBe(alpha.id);
+  await activateTab(page, 'beta.pdf');
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('只属于 beta 的回答');
+  await expect(page.locator('.pdf-zoom-controls span')).toHaveText('140%');
+  expect((await serverDocument(page)).state.currentPage).toBe(2); expect((await serverDocument(page)).id).toBe(beta.id);
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(1);
+});
+
+test('closing a background or active file affects only that tab and preserves other files', async ({ page }) => {
+  await page.goto('/zh-CN');
+  await openMultiple(page, ['alpha', 'beta', 'gamma'].map(name => ({ name: `${name}.pdf`, buffer: uniquePdf() })));
+  await activateTab(page, 'beta.pdf'); await selectAndGenerate(page);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('关闭 beta 前保存');
+  const betaId = await status(page).getAttribute('data-document-id');
+  await page.getByRole('button', { name: '关闭 alpha.pdf', exact: true }).click();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: 'beta.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('关闭 beta 前保存');
+  await page.getByTestId('close-reading-file').click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: 'gamma.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const remote = await page.request.get(`/api/reading/documents/${betaId}`);
+  expect((await remote.json()).document.state.cards[0].answer).toBe('关闭 beta 前保存');
+  await page.reload(); await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: 'gamma.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByTestId('close-reading-file').click(); await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.locator('.pdf-empty strong')).toBeVisible();
+});
+
+test('reopening identical content focuses its existing tab while same-name different files stay independent', async ({ page }) => {
+  const bytes = uniquePdf(); await page.goto('/zh-CN'); await openFile(page, bytes, 'same.pdf');
+  await selectAndGenerate(page);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('重复打开不能丢失的草稿');
+  const original = await status(page).getAttribute('data-document-id');
+  await openFile(page, bytes, 'renamed.pdf'); await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('重复打开不能丢失的草稿');
+  await openFile(page, uniquePdf(), 'same.pdf'); await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByTestId('reading-card')).toHaveCount(0);
+  expect(await status(page).getAttribute('data-document-id')).not.toBe(original);
+  await page.getByRole('tab').first().click();
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('重复打开不能丢失的草稿');
+});
+
+test('partial restore failures keep healthy tabs usable and legacy single-file caches upgrade', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf(), 'legacy.pdf');
+  await page.evaluate(() => {
+    const cached = JSON.parse(sessionStorage.getItem('reading-workspace-v2')!);
+    sessionStorage.removeItem('reading-workspace-v2'); sessionStorage.setItem('reading-active-file-v1', cached.activeId);
+  });
+  await page.reload(); await expect(page.getByRole('tab', { name: 'legacy.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
+  expect(await page.evaluate(() => sessionStorage.getItem('reading-active-file-v1'))).toBeNull();
+  await openFile(page, uniquePdf(), 'retry.pdf'); const retry = await serverDocument(page);
+  await openFile(page, uniquePdf(), 'steady.pdf');
+  await page.route(`**/api/reading/documents/${retry.id}`, route => route.fulfill({ status: 503, json: {} }));
+  await page.reload();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: 'legacy.pdf', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '恢复上次文件' })).toBeVisible();
+  await page.unroute(`**/api/reading/documents/${retry.id}`);
+  await page.getByRole('button', { name: '恢复上次文件' }).click(); await expect(page.getByRole('tab')).toHaveCount(3);
+  expect(await page.getByRole('tab').evaluateAll(tabs => tabs.map(tab => tab.getAttribute('aria-label')))).toEqual(['legacy.pdf', 'retry.pdf', 'steady.pdf']);
+  await activateTab(page, 'retry.pdf'); expect((await serverDocument(page)).id).toBe(retry.id);
+});
+
+test('background question generation returns to its original file and never revives a closed tab', async ({ page }) => {
+  await page.goto('/zh-CN'); await openMultiple(page, [{ name: 'alpha.pdf', buffer: uniquePdf() }, { name: 'beta.pdf', buffer: uniquePdf() }]);
+  await activateTab(page, 'alpha.pdf');
+  let release!: () => void; let gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/reading/questions', async route => { await gate; await route.fulfill({ json: { questions: [{ question: '仅属于 alpha 的问题', referenceAnswer: 'alpha answer' }] } }).catch(() => {}); });
+  await selectAndGenerateWithoutWaiting(page); await activateTab(page, 'beta.pdf'); release();
+  await expect(page.getByTestId('reading-card')).toHaveCount(0);
+  await activateTab(page, 'alpha.pdf'); await expect(page.getByTestId('reading-card')).toHaveCount(1);
+  gate = new Promise<void>(resolve => { release = resolve; });
+  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await activateTab(page, 'beta.pdf'); await page.getByRole('button', { name: '关闭 alpha.pdf', exact: true }).click(); release();
+  await expect(page.getByRole('tab')).toHaveCount(1); await expect(page.getByTestId('reading-card')).toHaveCount(0);
+});
+
+test('file tabs support keyboard navigation and remain scrollable on a narrow screen', async ({ page }) => {
+  const names = ['第一份很长文件名的阅读材料.pdf', '第二份很长文件名的阅读材料.pdf', '第三份很长文件名的阅读材料.pdf'];
+  await page.goto('/zh-CN'); await openMultiple(page, names.map(name => ({ name, buffer: uniquePdf() })));
+  await page.getByRole('tab', { name: names[2], exact: true }).focus(); await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: names[1], exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home'); await expect(page.getByRole('tab', { name: names[0], exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('tablist')).toBeVisible();
+  expect(await page.getByRole('tablist').evaluate(root => root.scrollWidth > root.clientWidth)).toBe(true);
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(1);
 });

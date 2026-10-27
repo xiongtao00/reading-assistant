@@ -51,7 +51,10 @@ export function PdfViewer({ src, currentPage, scale, onScaleChange, onPageChange
     renderTasks.current = tasks;
     return () => tasks.forEach((task) => task.cancel());
   }, [scale, renderVersion]);
-  useEffect(() => { pages.current[currentPage - 1]?.scrollIntoView({ behavior: "instant", block: "start" }); }, [currentPage, renderVersion]);
+  useEffect(() => {
+    const root = host.current, page = pages.current[currentPage - 1];
+    if (root && page) root.scrollTo({ top: Math.max(0, root.scrollTop + page.getBoundingClientRect().top - root.getBoundingClientRect().top - 12), behavior: "instant" });
+  }, [currentPage, renderVersion]);
   useEffect(() => {
     pages.current.forEach((wrapper) => {
       wrapper.querySelectorAll(".pdf-card-marker").forEach((node) => node.remove());

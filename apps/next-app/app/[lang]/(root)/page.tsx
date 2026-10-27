@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Check, Eye, FileUp, Heart, LoaderCircle, MapPin, Sparkles } from "lucide-react";
+import { BookOpen, Check, Eye, FileUp, Heart, LoaderCircle, MapPin, Sparkles, X } from "lucide-react";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
 import { useTranslation } from "@/hooks/use-translation";
 import { ReadingAutosave, type ReadingView } from "@libs/reading/autosave";
+import { activateFile, cacheReadingFile, deactivateFile, loadActiveFile, removeCachedFile } from "@libs/reading/file-cache";
 import type { ReadingCard, ReadingDocument, ReadingState } from "@libs/reading/session";
 
 export default function Home() {
@@ -14,6 +15,9 @@ export default function Home() {
   const [reading, setReading] = useState<ReadingView | null>(null);
   const active = useRef<ReadingAutosave | null>(null);
   const sequence = useRef(0);
+  const cachedFileId = useRef<string | null>(null);
+  const [cacheWarning, setCacheWarning] = useState("");
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [scope, setScope] = useState<'guest' | 'account'>('guest');
   const [selectedText, setSelectedText] = useState("");
   const [selectionTop, setSelectionTop] = useState(16);
@@ -32,6 +36,7 @@ export default function Home() {
   const onPageChange = useCallback((page: number) => patch({ currentPage: page }), [patch]);
   const onScaleChange = useCallback((value: number) => patch({ scale: value }), [patch]);
   useEffect(() => {
+    void restoreFile();
     const flush = () => { void active.current?.flush(); };
     const online = () => { void active.current?.flush(); };
     const leave = (event: BeforeUnloadEvent) => {
@@ -61,18 +66,78 @@ export default function Home() {
       if (!response.ok) throw new Error('open failed');
       const data = await response.json() as { document: ReadingDocument; scope: 'guest' | 'account' };
       if (sequence.current !== request) return;
-      active.current?.dispose();
-      let session: ReadingAutosave | undefined;
-      session = new ReadingAutosave(data.document, view => {
-        if ((!session && sequence.current === request) || active.current === session) setReading(view);
-      });
-      active.current = session;
-      URL.revokeObjectURL(previewRef.current);
-      previewRef.current = URL.createObjectURL(file);
-      setPreviewUrl(previewRef.current); setFileName(file.name); setScope(data.scope);
-      setSelectedText(''); setHighlightCard(null);
-      setRestored(data.document.revision > 0 || session.document.state.cards.length > 0);
+      let nextCache: string | null = null;
+      const previousCache = cachedFileId.current;
+      try {
+        nextCache = await cacheReadingFile(file, data.document.id);
+        if (sequence.current !== request) { void removeCachedFile(nextCache).catch(() => {}); return; }
+        activateFile(nextCache); cachedFileId.current = nextCache; setCacheWarning('');
+      } catch {
+        if (sequence.current !== request) return;
+        if (nextCache) void removeCachedFile(nextCache).catch(() => {});
+        try { deactivateFile(); } catch { /* Browser storage is unavailable. */ }
+        cachedFileId.current = null; setCacheWarning(text.fileCacheFailed);
+      }
+      if (previousCache) void removeCachedFile(previousCache).catch(() => {});
+      openSession(data.document, file, data.scope, request);
+      setRestoreFailed(false);
     } catch { if (sequence.current === request) setError(text.openFailed); }
+    finally { if (sequence.current === request) setLoading(false); }
+  }
+  function openSession(document: ReadingDocument, file: File, nextScope: 'guest' | 'account', request: number) {
+    active.current?.dispose();
+    let session: ReadingAutosave | undefined;
+    session = new ReadingAutosave(document, view => {
+      if ((!session && sequence.current === request) || active.current === session) setReading(view);
+    });
+    active.current = session;
+    URL.revokeObjectURL(previewRef.current);
+    previewRef.current = URL.createObjectURL(file);
+    setPreviewUrl(previewRef.current); setFileName(file.name); setScope(nextScope);
+    setSelectedText(''); setHighlightCard(null);
+    setRestored(document.revision > 0 || session.document.state.cards.length > 0);
+  }
+  async function restoreFile() {
+    const request = ++sequence.current;
+    setLoading(true); setError(''); setRestoreFailed(false);
+    try {
+      const cached = await loadActiveFile();
+      if (!cached || sequence.current !== request) return;
+      cachedFileId.current = cached.id;
+      const response = await fetch(`/api/reading/documents/${cached.documentId}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (sequence.current !== request) return;
+      if (response.status === 404) {
+        deactivateFile(); cachedFileId.current = null; void removeCachedFile(cached.id).catch(() => {});
+        throw new Error('Cached document is not owned by the current session');
+      }
+      if (!response.ok) throw new Error('Restore failed');
+      const data = await response.json() as { document: ReadingDocument; scope: 'guest' | 'account' };
+      if (sequence.current !== request) return;
+      cachedFileId.current = cached.id;
+      openSession(data.document, new File([cached.blob], cached.name, { type: cached.type }), data.scope, request);
+      setRestored(true);
+    } catch {
+      if (sequence.current === request) { setError(text.restoreFailed); setRestoreFailed(true); }
+    } finally { if (sequence.current === request) setLoading(false); }
+  }
+  async function closeFile() {
+    const session = active.current;
+    if (!session || loading) return;
+    const request = ++sequence.current;
+    setLoading(true); setGenerating(false); setError('');
+    try {
+      await session.flush();
+      if (sequence.current !== request) return;
+      if (session.dirty) { setError(text.closeFailed); return; }
+      deactivateFile();
+      const id = cachedFileId.current;
+      cachedFileId.current = null;
+      if (id) void removeCachedFile(id).catch(() => {});
+      active.current = null; session.dispose();
+      URL.revokeObjectURL(previewRef.current); previewRef.current = '';
+      setPreviewUrl(''); setFileName(''); setReading(null); setSelectedText('');
+      setHighlightCard(null); setRestored(false); setCacheWarning(''); setRestoreFailed(false);
+    } catch { setError(text.closeCacheFailed); }
     finally { if (sequence.current === request) setLoading(false); }
   }
   async function generateQuestions() {
@@ -131,7 +196,10 @@ export default function Home() {
       </section>
       <aside className="qa-pane">
         <div className="qa-heading"><span>{text.questions}</span><small>{loading ? text.loading : fileName || text.firstUpload}</small></div>
+        {reading && <div className="reading-file-actions"><button type="button" data-testid="close-reading-file" disabled={loading} onClick={() => void closeFile()}><X size={14}/>{text.closeFile}</button></div>}
         {error && <p role="alert">{error}</p>}
+        {cacheWarning && <p role="status">{cacheWarning}</p>}
+        {restoreFailed && !loading && <button type="button" className="reference-button" onClick={() => void restoreFile()}>{text.retryRestore}</button>}
         {reading && <div className="reading-save-state" data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
           <p role={reading.status === 'error' || reading.status === 'conflict' ? 'alert' : 'status'}>{text[reading.status]}</p>
           {reading.status === 'error' && <button onClick={() => void active.current?.flush()}>{text.retry}</button>}

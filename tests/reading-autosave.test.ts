@@ -35,6 +35,21 @@ describe('durable autosave queue', () => {
     expect(second.revision).toBe(1); expect(second.state.currentPage).toBe(4);
     expect(session.status).toBe('saved');
   });
+  it('flush waits for all queued edits before a file can close', async () => {
+    let first!: (value: Response) => void; let second!: (value: Response) => void;
+    const fetch = vi.fn().mockImplementationOnce(() => new Promise(resolve => { first = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { second = resolve; }));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 2 }, true);
+    session.update({ ...session.document.state, currentPage: 3 });
+    let finished = false;
+    const drain = session.flush().then(() => { finished = true; });
+    first(response(1)); await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2); expect(finished).toBe(false);
+    second(response(2)); await drain;
+    expect(session.dirty).toBe(false); expect(finished).toBe(true);
+  });
   it('keeps failed changes across a reload and retries successfully', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     const session = new ReadingAutosave(document(), () => {});

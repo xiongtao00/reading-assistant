@@ -14,7 +14,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const access = await resolve(request, context.params);
     const document = access && await getReadingDocument(access.owner.id, access.id);
-    return document ? readingJson({ document }) : readingJson({ code: 'not_found' }, 404);
+    return document ? readingJson({ document, scope: access!.owner.scope }) : readingJson({ code: 'not_found' }, 404);
   } catch (error) { console.error('reading load failed', error); return readingJson({ code: 'storage_unavailable' }, 503); }
 }
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {

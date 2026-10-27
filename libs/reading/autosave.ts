@@ -69,9 +69,10 @@ export class ReadingAutosave {
     this.emit();
   }
   private shouldContinue() { return this.pending && this.status === 'pending'; }
+  private hasQueuedWork() { return Boolean(this.inFlight) || this.shouldContinue(); }
   async flush(): Promise<void> {
     clearTimeout(this.timer);
-    if (this.inFlight) { await this.inFlight; return; }
+    if (this.inFlight) { await this.inFlight; if (this.hasQueuedWork()) await this.flush(); return; }
     if (!this.pending || this.status === 'conflict') return;
     const { id, revision, state } = this.document;
     this.pending = false;

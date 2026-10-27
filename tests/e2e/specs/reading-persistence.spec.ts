@@ -174,3 +174,93 @@ test('logged-in accounts keep documents isolated from other accounts and guests'
     }
   } finally { await first.close(); await second.close(); await guest.close(); }
 });
+
+test('refresh restores the active file automatically; closing saves edits and stays closed', async ({ page }) => {
+  const bytes = uniquePdf(); await page.goto('/zh-CN'); await openFile(page, bytes, 'keep-open.pdf');
+  await selectAndGenerate(page);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('刷新后自动恢复的答案');
+  await page.locator('.pdf-zoom-controls button').last().click();
+  await page.locator('.pdf-canvas-viewer').evaluate(root => {
+    root.scrollTop += root.querySelectorAll('.pdf-page')[2].getBoundingClientRect().top - root.getBoundingClientRect().top;
+  });
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(3);
+  await expect(status(page)).toHaveAttribute('data-status', 'saved');
+  const saved = await serverDocument(page);
+  await page.reload();
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('刷新后自动恢复的答案');
+  await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+  await expect(page.locator('.qa-heading small')).toHaveText('keep-open.pdf');
+  await expect(page.locator('.pdf-zoom-controls span')).toHaveText('120%');
+  expect((await serverDocument(page)).id).toBe(saved.id);
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(3);
+  await page.getByTestId('reading-card').first().locator('textarea').fill('关闭前立即保存的修改');
+  await page.getByTestId('close-reading-file').click();
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
+  await expect(page.getByTestId('reading-card')).toHaveCount(0);
+  const remote = await page.request.get(`/api/reading/documents/${saved.id}`);
+  expect((await remote.json()).document.state.cards[0].answer).toBe('关闭前立即保存的修改');
+  await page.reload();
+  await expect(page.locator('.pdf-empty strong')).toBeVisible();
+  await expect(page.getByTestId('close-reading-file')).toHaveCount(0);
+  await openFile(page, bytes);
+  await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('关闭前立即保存的修改');
+});
+
+test('refresh restores only the most recently opened file in the current tab', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf(), 'first.pdf');
+  const first = await serverDocument(page);
+  await openFile(page, uniquePdf(), 'second.pdf');
+  const second = await serverDocument(page);
+  await page.reload();
+  await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+  await expect(page.locator('.qa-heading small')).toHaveText('second.pdf');
+  expect((await serverDocument(page)).id).toBe(second.id);
+  expect(second.id).not.toBe(first.id);
+});
+
+test('failed saves block closing and late generated questions cannot reopen a closed file', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf()); await selectAndGenerate(page);
+  await expect(status(page)).toHaveAttribute('data-status', 'saved');
+  await page.route('**/api/reading/documents/*', route => route.request().method() === 'PUT' ? route.fulfill({ status: 503, json: {} }) : route.continue());
+  await page.getByTestId('reading-card').first().locator('textarea').fill('必须保留的修改');
+  await expect(status(page)).toHaveAttribute('data-status', 'error');
+  await page.getByTestId('close-reading-file').click();
+  await expect(page.getByRole('alert').filter({ hasText: '最新修改尚未保存' })).toBeVisible();
+  await expect(page.locator('.pdf-viewer-shell')).toBeVisible();
+  await page.unroute('**/api/reading/documents/*');
+  await page.getByRole('button', { name: '重试保存' }).click();
+  await expect(status(page)).toHaveAttribute('data-status', 'saved');
+  let release!: () => void; const delayed = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/reading/questions', async route => { await delayed; await route.fulfill({ json: { questions: [{ question: '迟到的问题', referenceAnswer: '答案' }] } }).catch(() => {}); });
+  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await page.getByTestId('close-reading-file').click(); release();
+  await expect(page.locator('.pdf-empty strong')).toBeVisible();
+  await expect(page.getByTestId('reading-card')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('reading-active-file-v1'))).toBeNull();
+});
+
+test('cache restoration can retry after a server failure and never bypasses ownership', async ({ page, context }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf());
+  await page.route('**/api/reading/documents/*', route => route.fulfill({ status: 503, json: {} }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: '恢复上次文件' })).toBeVisible();
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
+  await page.unroute('**/api/reading/documents/*');
+  await page.getByRole('button', { name: '恢复上次文件' }).click();
+  await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+  await context.clearCookies();
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: '上次打开的文件恢复失败' })).toBeVisible();
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('reading-active-file-v1'))).toBeNull();
+});
+
+test('unavailable browser file storage warns without preventing normal reading', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'indexedDB', { configurable: true, get() { throw new Error('Storage blocked'); } }));
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf());
+  await expect(page.getByRole('status').filter({ hasText: '当前浏览器无法缓存文件' })).toBeVisible();
+  await expect(page.locator('.pdf-viewer-shell')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.pdf-empty strong')).toBeVisible();
+  await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
+});

@@ -2,6 +2,13 @@ import type { Locale } from './types'
 
 export const en: Locale = {
   readingRecord: {
+    closeFile: "Close file",
+    fileCacheFailed: "The file could not be cached in this browser. Select it again after refreshing.",
+    restoreFailed: "Could not restore the previous file. Retry or select a file.",
+    retryRestore: "Restore previous file",
+    closeFailed: "The latest changes have not been saved. Keep the file open and retry saving before closing.",
+    closeCacheFailed: "Could not clear the active file. Please retry closing.",
+
     "brand": "Echo Reading",
     "page": "Page {page}",
     "selected": "{count} characters selected",

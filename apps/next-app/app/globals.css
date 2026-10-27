@@ -112,3 +112,4 @@
 .pdf-text-layer span.markedContent{top:0;height:0}
 .pdf-text-layer br::selection{background:transparent!important}
 .reading-save-state{margin:12px 0;color:#64766b;font-size:11px;line-height:1.6}.reading-save-state p{margin:4px 0}.reading-save-state small{display:block;color:#87968d}.reading-save-state[data-status="error"],.reading-save-state[data-status="conflict"]{color:#9b632c}.reading-save-state button{border:1px solid #c9d9ce;border-radius:5px;background:#f4faf5;color:#34745a;padding:5px 9px;margin:5px 0;cursor:pointer}
+.reading-file-actions{display:flex;justify-content:flex-end;margin:10px 0}.reading-file-actions button{display:inline-flex;align-items:center;gap:5px;border:1px solid #c9d9ce;border-radius:6px;background:#fff;color:#526b5b;padding:6px 10px;font-size:12px;cursor:pointer}.reading-file-actions button:disabled{opacity:.5;cursor:wait}

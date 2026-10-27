@@ -12,8 +12,11 @@ async function openFile(page: Page, buffer: Buffer, name = 'reading.pdf') {
   const response = await opened; expect(response.ok()).toBeTruthy();
   const documentId = (await response.json()).document.id;
   if (previous && documentId !== previousId) await page.waitForFunction(node => !node.isConnected, previous);
-  await expect(status(page)).toBeVisible();
+  await expect(status(page)).toBeAttached();
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
+}
+async function closeActiveFile(page: Page) {
+  await page.getByRole('tab', { selected: true }).locator('..').getByRole('button').click();
 }
 async function selectAndGenerate(page: Page) {
   await page.evaluate(() => {
@@ -191,19 +194,19 @@ test('refresh restores the active file automatically; closing saves edits and st
   await page.reload();
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('刷新后自动恢复的答案');
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
-  await expect(page.locator('.qa-heading small')).toHaveText('keep-open.pdf');
+  await expect(page.getByRole('tab', { name: 'keep-open.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.pdf-zoom-controls span')).toHaveText('120%');
   expect((await serverDocument(page)).id).toBe(saved.id);
   await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(3);
   await page.getByTestId('reading-card').first().locator('textarea').fill('关闭前立即保存的修改');
-  await page.getByTestId('close-reading-file').click();
+  await closeActiveFile(page);
   await expect(page.locator('.pdf-viewer-shell')).toHaveCount(0);
   await expect(page.getByTestId('reading-card')).toHaveCount(0);
   const remote = await page.request.get(`/api/reading/documents/${saved.id}`);
   expect((await remote.json()).document.state.cards[0].answer).toBe('关闭前立即保存的修改');
   await page.reload();
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
-  await expect(page.getByTestId('close-reading-file')).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveCount(0);
   await openFile(page, bytes);
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('关闭前立即保存的修改');
 });
@@ -215,7 +218,7 @@ test('refresh restores open files and preserves the active file', async ({ page 
   const second = await serverDocument(page);
   await page.reload();
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
-  await expect(page.locator('.qa-heading small')).toHaveText('second.pdf');
+  await expect(page.getByRole('tab', { name: 'second.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('tab')).toHaveCount(2);
   expect((await serverDocument(page)).id).toBe(second.id);
   expect(second.id).not.toBe(first.id);
@@ -227,7 +230,7 @@ test('failed saves block closing and late generated questions cannot reopen a cl
   await page.route('**/api/reading/documents/*', route => route.request().method() === 'PUT' ? route.fulfill({ status: 503, json: {} }) : route.continue());
   await page.getByTestId('reading-card').first().locator('textarea').fill('必须保留的修改');
   await expect(status(page)).toHaveAttribute('data-status', 'error');
-  await page.getByTestId('close-reading-file').click();
+  await closeActiveFile(page);
   await expect(page.getByRole('alert').filter({ hasText: '最新修改尚未保存' })).toBeVisible();
   await expect(page.locator('.pdf-viewer-shell')).toBeVisible();
   await page.unroute('**/api/reading/documents/*');
@@ -236,7 +239,7 @@ test('failed saves block closing and late generated questions cannot reopen a cl
   let release!: () => void; const delayed = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/reading/questions', async route => { await delayed; await route.fulfill({ json: { questions: [{ question: '迟到的问题', referenceAnswer: '答案' }] } }).catch(() => {}); });
   await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
-  await page.getByTestId('close-reading-file').click(); release();
+  await closeActiveFile(page); release();
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
   await expect(page.getByTestId('reading-card')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('reading-workspace-v2'))).toBeNull();
@@ -277,7 +280,6 @@ async function openMultiple(page: Page, files: Array<{ name: string; buffer: Buf
 async function activateTab(page: Page, name: string) {
   await page.getByRole('tab', { name, exact: true }).click();
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('.qa-heading small')).toHaveText(name);
   await expect(page.locator('.pdf-text-layer span').first()).toBeAttached();
 }
 async function scrollToPage(page: Page, number: number) {
@@ -325,14 +327,14 @@ test('closing a background or active file affects only that tab and preserves ot
   await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'beta.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('关闭 beta 前保存');
-  await page.getByTestId('close-reading-file').click();
+  await closeActiveFile(page);
   await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: 'gamma.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
   const remote = await page.request.get(`/api/reading/documents/${betaId}`);
   expect((await remote.json()).document.state.cards[0].answer).toBe('关闭 beta 前保存');
   await page.reload(); await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: 'gamma.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByTestId('close-reading-file').click(); await expect(page.getByRole('tab')).toHaveCount(0);
+  await closeActiveFile(page); await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
 });
 
@@ -395,4 +397,53 @@ test('file tabs support keyboard navigation and remain scrollable on a narrow sc
   await expect(page.getByRole('tablist')).toBeVisible();
   expect(await page.getByRole('tablist').evaluate(root => root.scrollWidth > root.clientWidth)).toBe(true);
   await expect(page.locator('.pdf-viewer-shell')).toHaveCount(1);
+});
+
+test('scroll progress never snaps the viewport and source navigation remains explicit', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf());
+  await selectAndGenerate(page);
+  const card = page.getByTestId('reading-card').first();
+  await card.getByRole('button', { name: '查看答案', exact: true }).click();
+  const viewer = page.locator('.pdf-canvas-viewer');
+  for (const number of [2, 3, 2, 1]) {
+    const target = await viewer.evaluate((root, number) => {
+      const target = root.querySelectorAll('.pdf-page')[number - 1];
+      root.scrollTop += target.getBoundingClientRect().top - root.getBoundingClientRect().top + 150;
+      return root.scrollTop;
+    }, number);
+    await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(number);
+    expect(Math.abs(await viewer.evaluate(root => root.scrollTop) - target)).toBeLessThanOrEqual(1);
+  }
+  await scrollToPage(page, 2);
+  await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(2);
+  // Explicit navigation returns from another page and can repeat on the same page.
+  await card.locator('.source-marker').click();
+  await expect.poll(() => viewer.evaluate(root => Math.abs(root.querySelector('.pdf-page')!.getBoundingClientRect().top - root.getBoundingClientRect().top - 12))).toBeLessThanOrEqual(1);
+  await viewer.evaluate(root => { root.scrollTop = 150; });
+  await card.locator('.source-marker').click();
+  await expect.poll(() => viewer.evaluate(root => Math.abs(root.querySelector('.pdf-page')!.getBoundingClientRect().top - root.getBoundingClientRect().top - 12))).toBeLessThanOrEqual(1);
+  await viewer.evaluate(root => { root.scrollTop = 150; });
+  await expect.poll(() => viewer.evaluate(root => root.scrollTop)).toBe(150);
+});
+
+test('reader hides redundant controls and gives all card actions matching dimensions and styles', async ({ page }) => {
+  await page.goto('/zh-CN'); await openFile(page, uniquePdf());
+  await expect(page.locator('.simple-header input')).toHaveCount(0);
+  await expect(page.locator('.qa-heading small')).toHaveCount(0);
+  await expect(page.getByTestId('close-reading-file')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '关闭 reading.pdf', exact: true })).toBeVisible();
+  await expect(status(page)).toHaveAttribute('data-status', 'saved');
+  await expect(status(page)).toBeHidden();
+  await expect(page.locator('.qa-pane')).not.toContainText('访客记录保留在当前浏览器');
+  await expect(page.locator('.qa-pane')).not.toContainText('已恢复上次阅读记录');
+  await selectAndGenerate(page);
+  const card = page.getByTestId('reading-card').first();
+  await expect(card.getByRole('button', { name: '提交答案', exact: true })).toBeDisabled();
+  await card.locator('textarea').fill('自己的理解');
+  const styles = await card.locator('.card-actions button').evaluateAll(buttons => buttons.map(button => {
+    const rect = button.getBoundingClientRect(), style = getComputedStyle(button), icon = button.querySelector('svg')!.getBoundingClientRect();
+    return { width: Math.round(rect.width), height: rect.height, y: rect.y, background: style.backgroundColor, border: style.border, radius: style.borderRadius, padding: style.padding, margin: style.margin, iconWidth: icon.width, iconHeight: icon.height };
+  }));
+  expect(styles).toHaveLength(3);
+  expect(styles[0]).toEqual(styles[1]); expect(styles[1]).toEqual(styles[2]);
 });

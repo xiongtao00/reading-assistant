@@ -10,12 +10,12 @@ export default function Home() {
   const { t } = useTranslation(); const text = t.readingRecord;
   const manager = useRef<ReadingWorkspace | null>(null);
   const [workspace, setWorkspace] = useState(emptyWorkspace);
+  const [pageRequest, setPageRequest] = useState<{ documentId: string; page: number; request: number } | null>(null);
   const [highlightCard, setHighlightCard] = useState<string | null>(null);
   const file = workspace.files.find(item => item.id === workspace.activeId);
   const reading = file?.reading;
-  const fileName = file?.name || '', previewUrl = file?.url || '';
+  const previewUrl = file?.url || '';
   const selectedText = file?.selectedText || '', generating = file?.generating || false;
-  const scope = file?.scope || 'guest', restored = file?.restored || false;
   const cards = reading?.document.state.cards || [];
   const currentPage = reading?.document.state.currentPage || 1, scale = reading?.document.state.scale || 1.25;
   const loading = workspace.busy, restoreFailed = workspace.restoreFailed;
@@ -37,6 +37,11 @@ export default function Home() {
       window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener('beforeunload', leave);
     };
   }, []);
+  function navigateToPage(page: number) {
+    if (!fileId) return;
+    manager.current?.updateState({ currentPage: page }, false, fileId);
+    setPageRequest(previous => ({ documentId: fileId, page, request: (previous?.request || 0) + 1 }));
+  }
   function updateCard(id: string, update: Partial<ReadingCard>, immediate = false) { manager.current?.updateCard(id, update, immediate); }
   function markerClick(index: number) {
     const card = cards[index]; if (!card) return;
@@ -53,7 +58,6 @@ export default function Home() {
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
       <div className="page-indicator">{text.page.replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
-      <label className="upload-button"><FileUp size={15}/>{fileName ? text.addFiles : text.upload}{input()}</label>
     </header>
     {workspace.files.length > 0 && <div className="reading-file-bar">
       <div className="reading-tabs" role="tablist" aria-label={text.openFiles}>
@@ -77,7 +81,7 @@ export default function Home() {
     </div>}
     <div className="reader-columns" role={file ? 'tabpanel' : undefined} id={file ? `reading-panel-${file.id}` : undefined} aria-labelledby={file ? `reading-tab-${file.id}` : undefined}>
       <section className="pdf-pane">
-        {previewUrl && reading ? <PdfViewer key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale}
+        {previewUrl && reading ? <PdfViewer key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale} pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined}
           onScaleChange={onScaleChange} onPageChange={onPageChange}
           onTextSelect={(value, page, top) => manager.current?.selection(value, page, top, file?.id)}
           markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
@@ -85,17 +89,15 @@ export default function Home() {
           : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><label className="empty-upload">{text.chooseFile}{input()}</label></div>}
       </section>
       <aside className="qa-pane">
-        <div className="qa-heading"><span>{text.questions}</span><small>{loading ? text.loading : fileName || text.firstUpload}</small></div>
-        {reading && <div className="reading-file-actions"><button type="button" data-testid="close-reading-file" disabled={loading} onClick={() => void manager.current?.close()}><X size={14}/>{text.closeFile}</button></div>}
+        <div className="qa-heading"><span>{text.questions}</span></div>
         {error && <p role="alert">{error}</p>}
         {file?.cacheWarning && <p role="status">{text.fileCacheFailed}</p>}
         {restoreFailed && !loading && <button type="button" className="reference-button" onClick={() => void manager.current?.restore()}>{text.retryRestore}</button>}
-        {reading && <div className="reading-save-state" data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
-          <p role={reading.status === 'error' || reading.status === 'conflict' ? 'alert' : 'status'}>{text[reading.status]}</p>
+        {reading && <div className="reading-save-state" hidden={reading.status !== 'error' && reading.status !== 'conflict' && reading.localBackupAvailable} data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
+          {(reading.status === 'error' || reading.status === 'conflict') && <p role="alert">{text[reading.status]}</p>}
           {reading.status === 'error' && <button onClick={() => void manager.current?.retrySave()}>{text.retry}</button>}
           {reading.status === 'conflict' && <button onClick={() => void manager.current?.reloadRemote()}>{text.reload}</button>}
           {!reading.localBackupAvailable && <p role="alert">{text.cacheUnavailable}</p>}
-          <small>{text[scope]}</small>{restored && <small>{text.restored}</small>}
         </div>}
         {loading && <div className="loading-line"><LoaderCircle size={15}/>{text.loading}</div>}
         {!loading && !selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}
@@ -104,11 +106,11 @@ export default function Home() {
           <div className="qa-card-header"><h2>{card.question}</h2><button className="close-card" aria-label={text.close} disabled={loading} onClick={() => updateCard(card.id, { closed: true }, true)}>×</button></div>
           <textarea className="card-answer" aria-label={text.answerPlaceholder} disabled={loading || card.submitted} value={card.answer} onChange={event => updateCard(card.id, { answer: event.target.value })} onBlur={() => void manager.current?.retrySave()} placeholder={text.answerPlaceholder}/>
           <div className="card-actions">
-            <button className="answer-button icon-action" aria-label={card.submitted ? text.submitted : text.submit} disabled={loading || !card.answer.trim() || card.submitted} onClick={() => updateCard(card.id, { submitted: true }, true)}><Check size={16}/></button>
+            <button className="reference-button icon-action" aria-label={card.submitted ? text.submitted : text.submit} disabled={loading || !card.answer.trim() || card.submitted} onClick={() => updateCard(card.id, { submitted: true }, true)}><Check size={16}/></button>
             <button className="reference-button icon-action" disabled={loading} aria-label={card.showReference ? text.hideReference : text.showReference} onClick={() => updateCard(card.id, { showReference: !card.showReference }, true)}><Eye size={16} fill={card.showReference ? 'currentColor' : 'none'}/></button>
-            <button className="reference-button" disabled={loading} aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={() => updateCard(card.id, { favorite: !card.favorite }, true)}><Heart size={15} fill={card.favorite ? 'currentColor' : 'none'}/></button>
+            <button className="reference-button icon-action" disabled={loading} aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={() => updateCard(card.id, { favorite: !card.favorite }, true)}><Heart size={16} fill={card.favorite ? 'currentColor' : 'none'}/></button>
           </div>
-          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => onPageChange(card.page)}><MapPin size={13}/>{text.sourcePage.replace('{page}', String(card.page))}</button></div>}
+          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => navigateToPage(card.page)}><MapPin size={13}/>{text.sourcePage.replace('{page}', String(card.page))}</button></div>}
         </article>)}
       </aside>
     </div>

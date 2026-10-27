@@ -4,7 +4,7 @@ import { useTranslation } from "@/hooks/use-translation";
 import { attachPdfZoomGestures } from "./pdf-gestures";
 import type { PDFPageProxy, RenderTask, PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export function PdfViewer({ src, currentPage, scale, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { src: string; currentPage: number; scale: number; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
+export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
   const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markersRef = useRef(markers); const markerClickRef = useRef(onMarkerClick); markersRef.current = markers; markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
@@ -13,6 +13,7 @@ export function PdfViewer({ src, currentPage, scale, onScaleChange, onPageChange
     scaleRef.current = next;
     scaleChangeRef.current(next);
   };
+  const currentPageRef = useRef(currentPage); currentPageRef.current = currentPage;
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
   useEffect(() => {
@@ -51,10 +52,14 @@ export function PdfViewer({ src, currentPage, scale, onScaleChange, onPageChange
     renderTasks.current = tasks;
     return () => tasks.forEach((task) => task.cancel());
   }, [scale, renderVersion]);
-  useEffect(() => {
-    const root = host.current, page = pages.current[currentPage - 1];
+  function scrollToPage(number: number) {
+    const root = host.current, page = pages.current[number - 1];
     if (root && page) root.scrollTo({ top: Math.max(0, root.scrollTop + page.getBoundingClientRect().top - root.getBoundingClientRect().top - 12), behavior: "instant" });
-  }, [currentPage, renderVersion]);
+  }
+  // Restore once when page geometry is ready. Scroll-reported currentPage updates
+  // must not feed back into navigation and snap the viewport to a page boundary.
+  useEffect(() => { if (renderVersion) scrollToPage(currentPageRef.current); }, [renderVersion]);
+  useEffect(() => { if (pageRequest) scrollToPage(pageRequest.page); }, [pageRequest]);
   useEffect(() => {
     pages.current.forEach((wrapper) => {
       wrapper.querySelectorAll(".pdf-card-marker").forEach((node) => node.remove());
@@ -70,6 +75,19 @@ export function PdfViewer({ src, currentPage, scale, onScaleChange, onPageChange
       });
     });
   }, [markers, pageCount]);
-  useEffect(() => { const root = host.current; if (!root) return; const observer = new IntersectionObserver((entries) => { const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]; if (visible) onPageChange(Number((visible.target as HTMLElement).dataset.page)); }, { root, threshold: [0.2, 0.5, 0.8] }); pages.current.forEach((page) => observer.observe(page)); return () => observer.disconnect(); }, [renderVersion, onPageChange]);
+  useEffect(() => {
+    const root = host.current; if (!root) return;
+    const visible = new Map<Element, number>();
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.set(entry.target, entry.intersectionRatio);
+        else visible.delete(entry.target);
+      }
+      const page = [...visible].sort((a, b) => b[1] - a[1])[0]?.[0] as HTMLElement | undefined;
+      if (page) onPageChange(Number(page.dataset.page));
+    }, { root, threshold: [0.2, 0.5, 0.8] });
+    pages.current.forEach(page => observer.observe(page));
+    return () => observer.disconnect();
+  }, [renderVersion, onPageChange]);
   return <div className="pdf-viewer-shell"><div className="pdf-zoom-controls"><button onClick={() => setScale((value) => Math.max(.75, value - .25))}>−</button><span>{Math.round(scale * 80)}%</span><button onClick={() => setScale((value) => Math.min(2.5, value + .25))}>＋</button></div><div className="pdf-canvas-viewer" ref={host} style={{ "--pdf-page-zoom": scale / 1.25 } as CSSProperties} aria-label={t.readingRecord.viewerLabel.replace("{count}", String(pageCount))} onMouseDown={(event) => { if (!(event.target as HTMLElement).closest(".pdf-text-layer")) { host.current?.querySelectorAll(".pdf-selection-overlay").forEach((node) => node.remove()); window.getSelection()?.removeAllRanges(); } }} /></div>;
 }

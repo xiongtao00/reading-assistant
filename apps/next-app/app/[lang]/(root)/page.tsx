@@ -1,10 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Check, Eye, FileUp, Heart, LoaderCircle, MapPin, Sparkles, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
 import { useTranslation } from "@/hooks/use-translation";
 import { ReadingWorkspace, emptyWorkspace } from "@libs/reading/workspace";
-import type { ReadingCard } from "@libs/reading/session";
+import { readingFileAccept, type ReadingCard } from "@libs/reading/session";
+
+const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then(module => module.TextViewer));
 
 export default function Home() {
   const { t } = useTranslation(); const text = t.readingRecord;
@@ -14,6 +17,7 @@ export default function Home() {
   const [highlightCard, setHighlightCard] = useState<string | null>(null);
   const file = workspace.files.find(item => item.id === workspace.activeId);
   const reading = file?.reading;
+  const isPdf = reading?.document.format === 'pdf';
   const previewUrl = file?.url || '';
   const selectedText = file?.selectedText || '', generating = file?.generating || false;
   const cards = reading?.document.state.cards || [];
@@ -52,12 +56,14 @@ export default function Home() {
       requestAnimationFrame(() => document.getElementById(`question-card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }
   }
-  const input = () => <input data-testid="reading-file" type="file" accept=".pdf,.epub" multiple disabled={loading}
+  const input = () => <input data-testid="reading-file" type="file" accept={readingFileAccept} multiple disabled={loading}
     onChange={event => { void manager.current?.open(Array.from(event.target.files || [])); event.target.value = ''; }} />;
+  const folderInput = () => <input data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading}
+    onChange={event => { void manager.current?.openFolder(Array.from(event.target.files || [])); event.target.value = ''; }} />;
   return <main className="simple-reader reading-workspace">
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
-      <div className="page-indicator">{text.page.replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
+      <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
     {workspace.files.length > 0 && <div className="reading-file-bar">
       <div className="reading-tabs" role="tablist" aria-label={text.openFiles}>
@@ -78,15 +84,19 @@ export default function Home() {
         </div>)}
       </div>
       <label className="upload-button reading-add-files"><FileUp size={14}/>{text.addFiles}{input()}</label>
+      <label className="upload-button reading-add-files">{text.openFolder}{folderInput()}</label>
     </div>}
     <div className="reader-columns" role={file ? 'tabpanel' : undefined} id={file ? `reading-panel-${file.id}` : undefined} aria-labelledby={file ? `reading-tab-${file.id}` : undefined}>
       <section className="pdf-pane">
-        {previewUrl && reading ? <PdfViewer key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale} pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined}
+        {previewUrl && reading ? isPdf ? <PdfViewer key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale} pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined}
           onScaleChange={onScaleChange} onPageChange={onPageChange}
           onTextSelect={(value, page, top) => manager.current?.selection(value, page, top, file?.id)}
           markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
-          onMarkerClick={markerClick}/>
-          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><label className="empty-upload">{text.chooseFile}{input()}</label></div>}
+          onMarkerClick={markerClick}/> : file?.content ? <TextViewer key={reading.document.id} content={file.content} currentPage={currentPage} scale={scale}
+            pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
+            onTextSelect={(value, paragraph, top) => manager.current?.selection(value, paragraph, top, file.id)}
+            markers={cards.map((card, index) => ({ page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null
+          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><label className="empty-upload">{text.chooseFile}{input()}</label><label className="empty-upload">{text.openFolder}{folderInput()}</label></div>}
       </section>
       <aside className="qa-pane">
         <div className="qa-heading"><span>{text.questions}</span></div>
@@ -110,7 +120,7 @@ export default function Home() {
             <button className="reference-button icon-action" disabled={loading} aria-label={card.showReference ? text.hideReference : text.showReference} onClick={() => updateCard(card.id, { showReference: !card.showReference }, true)}><Eye size={16} fill={card.showReference ? 'currentColor' : 'none'}/></button>
             <button className="reference-button icon-action" disabled={loading} aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={() => updateCard(card.id, { favorite: !card.favorite }, true)}><Heart size={16} fill={card.favorite ? 'currentColor' : 'none'}/></button>
           </div>
-          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => navigateToPage(card.page)}><MapPin size={13}/>{text.sourcePage.replace('{page}', String(card.page))}</button></div>}
+          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => navigateToPage(card.page)}><MapPin size={13}/>{(isPdf ? text.sourcePage : text.sourceParagraph).replace('{page}', String(card.page))}</button></div>}
         </article>)}
       </aside>
     </div>

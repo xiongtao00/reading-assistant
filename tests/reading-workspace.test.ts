@@ -4,7 +4,7 @@ import type { ReadingDocument } from '../libs/reading/session';
 import { emptyReadingState } from '../libs/reading/session';
 const cache = vi.hoisted(() => ({ records: new Map<string, CachedReadingFile>(), pointer: { ids: [], activeId: null } as CachedWorkspace }));
 vi.mock('../libs/reading/file-cache', () => ({
-  cacheReadingFile: vi.fn(async (file: File, documentId: string) => { const id = crypto.randomUUID(); cache.records.set(id, { id, documentId, name: file.name, type: file.type, blob: file }); return id; }),
+  cacheReadingFile: vi.fn(async (file: File, documentId: string, context: Partial<CachedReadingFile> = {}) => { const id = crypto.randomUUID(); cache.records.set(id, { id, documentId, name: file.name, type: file.type, blob: file, ...context }); return id; }),
   loadCachedFile: vi.fn(async (id: string) => cache.records.get(id) || null),
   removeCachedFile: vi.fn(async (id: string) => { cache.records.delete(id); }),
   readCachedWorkspace: vi.fn(() => structuredClone(cache.pointer)),
@@ -41,6 +41,40 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('imports relative Markdown images from a folder, adds them to an already-open document and restores the cache', async () => {
+    docs[0].format = 'markdown';
+    const file = new File(['# Folder\n\n![Diagram](images/a.png)\n\nRead the illustrated explanation.'], 'a.md');
+    Object.defineProperty(file, 'webkitRelativePath', { value: 'book/a.md' });
+    const image = new File([new Uint8Array([137,80,78,71])], 'a.png');
+    Object.defineProperty(image, 'webkitRelativePath', { value: 'book/images/a.png' });
+    await workspace.open([file]);
+    expect(Object.keys(view.files[0].content!.assets!)).toEqual([]);
+    workspace.updateState({ currentPage: 2 });
+    await workspace.openFolder([file, image]);
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0].content!.assets!['book/images/a.png'].type).toBe('image/png');
+    await workspace.flushAll();
+    workspace.dispose(); workspace = new ReadingWorkspace(value => { view = value; }); await workspace.restore();
+    expect(view.files[0].content!.basePath).toBe('book/a.md');
+    expect(view.files[0].content!.assets!['book/images/a.png'].bytes).toEqual(new Uint8Array([137,80,78,71]));
+    expect(view.files[0].reading.document.state.currentPage).toBe(2);
+  });
+  it('parses and restores non-PDF content independently of answer edits', async () => {
+    docs[0].format = 'markdown'; docs[1].format = 'txt';
+    const uploaded = [new File(['# Reading\n\nA paragraph about active recall and comprehension.'], 'a.md'), new File(['First line\nSecond line\n\nAnother paragraph for reading.'], 'b.txt')];
+    await workspace.open(uploaded);
+    expect(view.files[0].content?.blocks[0]).toMatchObject({ kind: 'heading', text: 'Reading' });
+    expect(view.files[1].content?.blocks[0].text).toBe('First line\nSecond line');
+    const content = view.files[0].content;
+    workspace.select(ids[0]); workspace.selection('A paragraph about active recall and comprehension.', 2, 0);
+    await workspace.generate('reference'); workspace.updateCard(view.files[0].reading.document.state.cards[0].id, { answer: 'draft' });
+    await workspace.flushAll();
+    expect(view.files[0].content).toBe(content);
+    workspace.dispose(); workspace = new ReadingWorkspace(value => { view = value; }); await workspace.restore();
+    expect(view.files[0].content?.blocks).toEqual(content?.blocks);
+    expect(view.files[0].reading.document.state.cards[0]).toMatchObject({ page: 2, answer: 'draft' });
+    expect(view.files[1].reading.document.format).toBe('txt');
+  });
   it('keeps independent states and deduplicates an already open document', async () => {
     await workspace.open(files()); expect(view.files).toHaveLength(2);
     workspace.select(ids[0]); workspace.updateState({ currentPage: 3, scale: 2 });

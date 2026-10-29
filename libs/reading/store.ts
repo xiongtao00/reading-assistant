@@ -1,9 +1,10 @@
+import type { ReadingFormat } from '../../config/reading';
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db, readingCard } from "@libs/database";
 import { eq } from "drizzle-orm";
 
-type Book = { id: string; title: string; format: "pdf" | "epub"; paragraphs: Array<{ id: string; text: string; locator?: { page?: number; href?: string } }>; createdAt: string };
+type Book = { id: string; title: string; format: ReadingFormat; paragraphs: Array<{ id: string; text: string; locator?: { page?: number; href?: string } }>; createdAt: string };
 type Card = { id: string; bookId: string; question: string; answer: string; evaluation: unknown; favorite: boolean; createdAt: string };
 type Store = { books: Book[]; cards: Card[] };
 

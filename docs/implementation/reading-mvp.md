@@ -136,3 +136,40 @@ PDF 的可见页更新只记录进度，不触发滚动。首次加载根据保�
 `pdf-zoom.ts` 使用鼠标/触控点所在页面的局部坐标作为缩放锚点。先以二分查找定位页面，再更新 CSS 比例并同步补偿水平及垂直滚动，避免将全书累计高度直接乘缩放比例而忽略页间距和居中偏移。连续原生事件在 React 提交前也能读取已更新的几何。滚动容器禁用浏览器 `overflow-anchor`，防止双重补偿；滚动边界仍由浏览器正常限制。
 
 Ctrl+wheel 使用事件坐标；触屏双指使用中点；Safari 手势使用事件坐标或最近指针位置。工具栏按钮使用视口中心，不使用按钮本身的位置。文件恢复仍直接恢复比例和页码，不触发一次额外的交互缩放。
+
+
+## EPUB、Markdown、TXT 阅读
+
+当前 Next 阅读器接受 PDF、EPUB、`.md` / `.markdown` 和 `.txt`，单文件仍为 50MB。用户确认本次仅扩展已有 Next 阅读器，不在 Nuxt/TanStack 模板新增阅读产品。
+
+- 格式检测及限制位于 `config/reading.ts`，统一类型 `ReadingFormat`；数据库 format 为文本列，无需迁移。
+- `libs/reading/text-parser.ts` 是浏览器/服务端共用的纯解析模块。EPUB 读取 container/OPF，按 spine 阅读顺序解析正文，保留标题、短段落、章节 href；不执行脚本、不加载原始 HTML 或外部资源。非线性附录及 nav 项不作为正文展示。书内 PNG/JPEG/GIF/WebP/AVIF/BMP/SVG 图片通过本机 Blob URL 展示，支持 SVG 封面包装中的 image 引用；不支持 DRM、复杂固定版式还原或 OCR。
+- Markdown 使用语法树划分标题、段落、列表、引用和代码块；界面安全渲染基本 Markdown，忽略原始 HTML，图片支持 HTTP/HTTPS、内嵌 data 栅格图片及文件夹导入的相对路径资源。TXT 按空行分段，保留段内换行；优先严格 UTF-8，失败后严格 GB18030（兼容 GBK/GB2312），也支持带 BOM 的 UTF-16；不改写原文件。
+- EPUB 解压总量最多 100MiB，规范化文本及 Markdown 源片段累计最多 2,000,000 字符、最多 20,000 段。空文件、损坏 EPUB、编码错误、超限通过稳定错误码返回，客户端使用中英翻译。
+- `/api/reading/parse` 继续负责校验文件并创建所有者隔离的阅读记录；非 PDF 文件即使已有记录也校验内容。刷新从 IndexedDB 文件重建正文前，仍通过 document API 校验身份。正文不新增持久化副本，不引入密钥或环境变量。
+- PDF 保留原有页码和坐标；文本文件复用 state.currentPage / card.page 保存从 1 开始的稳定段落序号，新增无文字图片块不占用原有文字段落编号，UI 显示“段”，而非伪造页码。目录按正文标题生成，引用跳转及收藏标记绑定段落。解析器升级若改变分段，需要明确迁移旧段落位置。
+- 原有 PDF/EPUB 文档 ID 保持不变；TXT、Markdown 在文档 ID 中加入格式区分，同字节的两种格式各自保留记录；`.md` 和 `.markdown` 别名复用记录，同格式改名仍复用。
+- 客户端按需加载文本阅读器及解析模块。解析结果保留在文件会话内，编辑回答不重新解析文件；切换文件只挂载当前阅读器。
+
+
+2026-10-27 格式扩展验证：31 项阅读单元测试、35 项 Chromium 阅读回归全部通过（含 8 项新格式用例）；三端类型检查、生产构建通过，TanStack CF `/en` HTTP 200。详见 `tests/e2e/TEST-CATALOG.md`。浏览器走查与测试使用隔离 SQLite，不调用付费 AI。测试后按原有环境重建 Next，未改动 `.env`、PostgreSQL 或历史 JSON 数据。
+
+
+### 文档图片和旧中文编码
+
+- `libs/reading/images.ts` 统一管理图片类型、导入资源相对路径和可显示 URL。网络图片由客户端直接请求，使用 no-referrer，不由服务端代理。EPUB 仅展示 ZIP 内资源，不请求书内外部 URL；Markdown 允许 HTTP/HTTPS 与内嵌栅格 data 图片，拒绝脚本、任意 Blob 及 file URL。原始 HTML 仍不执行。
+- `ReadableContent.assets` 仅保留被文档引用的图片字节。阅读器挂载时创建 Blob URL，切换/关闭/卸载时释放，刷新后从原 EPUB 或本机缓存重建；不向阅读记录数据库写入图片。
+- Markdown 本地相对路径图片从用户显式选择的文件夹导入；只打开其中的 Markdown 文件。路径仅匹配所选文件，不访问任意本地文件。文件夹图片总量限制 100MiB。已有文档补导入图片时保留问答与进度。
+- IndexedDB 现有文件记录增加可选 `path` / `resources`（路径、Blob、类型）；兼容旧缓存，无需数据库版本升级或服务端迁移。恢复仍先验证服务端归属，再解析和显示资源。上传 API 仅接收 Markdown 文本，图片保留本机。
+- `text-viewer.tsx` 同步记录可见段落及屏幕偏移，ResizeObserver 在图片加载、失败占位或字号变化后补偿滚动；异步保存通知仍按动画帧合并。`reader-image.tsx` 提供图片失败提示及本地资源导入提示。
+- 使用用户提供的《细说汉字》TXT 只读实测，GB18030 解码为 21,794 字符，无替换字符；未将书籍正文加入测试夹具或提交仓库。
+
+
+2026-10-27 图片与编码验证：37 项单元测试、42 项 Chromium 阅读回归全部通过，图片失败定位专项重复 3 次通过；三端类型检查、生产构建通过，CF `/en` HTTP 200。按既定范围只扩展 Next 阅读器。测试未调用付费模型，未修改原 TXT 或原数据库配置；结束后恢复原有环境的 Next 构建。详见 `tests/e2e/TEST-CATALOG.md`。
+
+
+### 文本阅读区手势缩放
+
+`reader-gestures.ts` 是 PDF 与文本阅读器共用的原生手势控制器，旧 `pdf-gestures.ts` 保留兼容导出。TextViewer 使用 ref 同步读取/更新比例，处理 Ctrl+wheel、Safari gesture 与触屏双指，在边界仍 preventDefault，避免浏览器整页缩放；仅在正文滚动容器注册非 passive 监听，卸载时释放，普通滚轮、单指和阅读区外事件保留默认行为。正文 touch-action 为 pan-x pan-y，缩放仍复用字体比例及原有段落位置补偿和保存流程。
+
+2026-10-27 验证：37 项阅读单元测试、45 项 Chromium 阅读回归通过，三端类型检查及构建通过。真实 Ctrl+wheel 在三种格式中只改变正文字体，页面比例和侧栏尺寸不变；Safari/触屏事件分支通过合成事件验证。无需数据库迁移或新增环境变量。

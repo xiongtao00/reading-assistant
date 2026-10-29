@@ -99,13 +99,13 @@ test('PDF redraw resolution covers zoom and device pixel density', async ({ page
 
 test('rapid reader pinches synchronously cancel browser zoom, including at zoom limits', async ({ page }) => {
   const ts = await import('typescript');
-  const source = readFileSync('apps/next-app/components/reading/pdf-gestures.ts', 'utf8');
+  const source = readFileSync('apps/next-app/components/reading/reader-gestures.ts', 'utf8');
   const script = ts.transpileModule(source, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
   } }).outputText.replace('export function', 'function');
   await page.setContent('<div id="reader"></div><div id="outside"></div>');
   const result = await page.evaluate(({ script }) => {
-    const attach = new Function(`${script}; return attachPdfZoomGestures;`)();
+    const attach = new Function(`${script}; return attachReaderZoomGestures;`)();
     const root = document.querySelector<HTMLElement>('#reader')!;
     let scale = 1.25;
     let point: { x: number; y: number } | undefined;

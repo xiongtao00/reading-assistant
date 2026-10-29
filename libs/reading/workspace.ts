@@ -1,18 +1,22 @@
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
+import { readingImageType, resolveReadingImagePath } from './images';
+import { readingConfig, readingFormat } from './session';
+import type { CachedReadingResource } from './file-cache';
+import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-type WorkspaceError = 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed';
+type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed';
 export type ReadingFileView = {
-  id: string; name: string; url: string; reading: ReadingView; scope: Scope;
+  id: string; name: string; url: string; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
 };
 export type WorkspaceView = { files: ReadingFileView[]; activeId: string | null; busy: boolean; error: WorkspaceError | null; restoreFailed: boolean };
 type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number };
 export const emptyWorkspace = (): WorkspaceView => ({ files: [], activeId: null, busy: false, error: null, restoreFailed: false });
 
-/** One autosave queue and selection per open document; only the active PDF is rendered. */
+/** One autosave queue and selection per open document; only the active document is rendered. */
 export class ReadingWorkspace {
   private files = new Map<string, ManagedFile>();
   private activeId: string | null = null;
@@ -39,7 +43,7 @@ export class ReadingWorkspace {
     try { this.persist(); } catch { this.files.get(id)!.view.cacheWarning = true; }
     this.emit();
   }
-  private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean) {
+  private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean, content?: ReadableContent) {
     let managed: ManagedFile | undefined;
     let latest!: ReadingView;
     const session = new ReadingAutosave(document, reading => {
@@ -48,14 +52,36 @@ export class ReadingWorkspace {
     });
     managed = {
       session, cacheId, generation: 0,
-      view: { id: document.id, name: file.name, url: URL.createObjectURL(file), reading: latest, scope,
+      view: { id: document.id, name: file.name, url: URL.createObjectURL(file), content, reading: latest, scope,
         selectedText: '', selectionTop: 16, selectionPage: 1, generating: false, error: null, cacheWarning: !cacheId,
         restored: restored || document.revision > 0 || latest.document.state.cards.length > 0 },
     };
     this.files.set(document.id, managed);
     return managed;
   }
-  async open(files: File[]) {
+  private async readContent(file: File, document: ReadingDocument, resources: CachedReadingResource[] = [], path = file.name) {
+    const { parseReadableDocument } = await import('./text-parser');
+    const content = parseReadableDocument(new Uint8Array(await file.arrayBuffer()), document.format as Exclude<ReadingDocument['format'], 'pdf'>, file.name.replace(/\.[^.]+$/, ''));
+    if (document.format === 'markdown') {
+      content.basePath = path;
+      const available = new Map(resources.map(resource => [resource.path, resource]));
+      content.assets = {};
+      for (const src of content.imageSources || []) {
+        const resolved = resolveReadingImagePath(path, src);
+        const resource = resolved ? available.get(resolved) : undefined;
+        if (resource && resolved && !content.assets[resolved]) content.assets[resolved] = { type: resource.type, bytes: new Uint8Array(await resource.blob.arrayBuffer()) };
+      }
+    }
+    return content;
+  }
+  async openFolder(files: File[]) {
+    const documents = files.filter(file => readingFormat(file.name) === 'markdown');
+    if (!documents.length) { this.error = 'folderNoMarkdown'; this.emit(); return; }
+    const images = files.filter(file => readingImageType(file.name));
+    if (images.reduce((sum, file) => sum + file.size, 0) > readingConfig.maxExpandedBytes) { this.error = 'folderTooLarge'; this.emit(); return; }
+    await this.open(documents, images.map(file => ({ path: file.webkitRelativePath || file.name, blob: file, type: readingImageType(file.name)! })));
+  }
+  async open(files: File[], resources: CachedReadingResource[] = []) {
     if (!files.length || this.disposed) return;
     const token = ++this.operation;
     this.busy = true; this.error = null; this.emit();
@@ -64,15 +90,36 @@ export class ReadingWorkspace {
         if (!this.current(token)) return;
         try {
           const response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
-          if (!response.ok) throw new Error('Open failed');
+          if (!response.ok) {
+            const code = (await response.json().catch(() => ({}))).code;
+            const errors: Record<string, WorkspaceError> = { unsupported_format: 'unsupportedFormat', file_too_large: 'fileTooLarge', invalid_file: 'invalidFile', no_text: 'noText', text_too_large: 'textTooLarge', unsupported_encoding: 'unsupportedEncoding' };
+            if (this.current(token)) this.error = errors[code] || 'openFailed';
+            continue;
+          }
           const data = await response.json() as { document: ReadingDocument; scope: Scope };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
-          if (this.files.has(data.document.id)) { this.activeId = data.document.id; continue; }
+          const existing = this.files.get(data.document.id);
+          if (existing && !resources.length) { this.activeId = data.document.id; continue; }
+          const path = file.webkitRelativePath || file.name;
+          const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path);
+          if (!this.current(token)) return;
           let cacheId: string | null = null;
-          try { cacheId = await cacheReadingFile(file, data.document.id); } catch { /* Reading remains available without a file cache. */ }
+          try { cacheId = await cacheReadingFile(file, data.document.id, { path, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
           if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
-          const managed = this.add(data.document, file, data.scope, cacheId, false);
+          if (existing) {
+            const previousCacheId = existing.cacheId;
+            existing.view.content = content; existing.view.cacheWarning = !cacheId;
+            if (cacheId) {
+              existing.cacheId = cacheId;
+              this.cachedOrder = this.cachedOrder.map(id => id === previousCacheId ? cacheId! : id);
+              if (!previousCacheId) this.cachedOrder.push(cacheId);
+              this.persist();
+              if (previousCacheId) void removeCachedFile(previousCacheId).catch(() => {});
+            }
+            this.activeId = existing.view.id; this.emit(); continue;
+          }
+          const managed = this.add(data.document, file, data.scope, cacheId, false, content);
           if (cacheId) this.cachedOrder.push(cacheId);
           this.activeId = managed.view.id;
           try { this.persist(); } catch { managed.view.cacheWarning = true; }
@@ -110,7 +157,10 @@ export class ReadingWorkspace {
           if (!response.ok) throw new Error('Restore failed');
           const data = await response.json() as { document: ReadingDocument; scope: Scope };
           if (!this.current(token)) return;
-          this.add(data.document, new File([file.blob], file.name, { type: file.type }), data.scope, id, true);
+          const restoredFile = new File([file.blob], file.name, { type: file.type });
+          const content = data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path);
+          if (!this.current(token)) return;
+          this.add(data.document, restoredFile, data.scope, id, true, content);
           this.emit();
         } catch { if (this.current(token)) { this.error = 'restoreFailed'; this.restoreFailed = true; } }
       }

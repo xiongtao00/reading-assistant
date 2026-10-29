@@ -1,6 +1,8 @@
+import type { ReadingFormat } from '../../config/reading';
 import { z } from 'zod';
 import { readingConfig } from '../../config/reading';
 export { readingConfig };
+export { readingFileAccept, readingFormat } from '../../config/reading';
 
 export const readingCardSchema = z.object({
   id: z.string().uuid(), createdAt: z.string().datetime().default(() => new Date().toISOString()), question: z.string().min(1).max(12000),
@@ -21,7 +23,7 @@ export const readingStateSchema = z.object({
 export type ReadingCard = z.infer<typeof readingCardSchema>;
 export type ReadingState = z.infer<typeof readingStateSchema>;
 export type ReadingDocument = {
-  id: string; title: string; fingerprint: string; format: 'pdf' | 'epub';
+  id: string; title: string; fingerprint: string; format: ReadingFormat;
   revision: number; state: ReadingState;
 };
 export const emptyReadingState = (): ReadingState => ({ cards: [], currentPage: 1, scale: 1.25 });

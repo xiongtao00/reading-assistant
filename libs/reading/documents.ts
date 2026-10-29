@@ -1,14 +1,15 @@
+import type { ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db, readingDocument } from '@libs/database';
 import { emptyReadingState, readingStateSchema, type ReadingDocument, type ReadingState, type ReadingCard } from './session';
 
 export const fileFingerprint = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-export const documentId = (ownerId: string, fingerprint: string) =>
-  createHash('sha256').update(`${ownerId}\0${fingerprint}`).digest('hex');
+export const documentId = (ownerId: string, fingerprint: string, format?: ReadingFormat) =>
+  createHash('sha256').update(`${ownerId}\0${format === 'markdown' || format === 'txt' ? `${format}\0` : ''}${fingerprint}`).digest('hex');
 const owned = (ownerId: string, id: string) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
-  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as 'pdf' | 'epub', revision: row.revision, state: readingStateSchema.parse(row.state) };
+  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state: readingStateSchema.parse(row.state) };
 }
 export async function getReadingDocument(ownerId: string, id: string) {
   const [row] = await db.select().from(readingDocument).where(owned(ownerId, id)).limit(1);
@@ -27,8 +28,8 @@ export function legacyToCard(row: { id: string; question: string; answer: string
     showReference: value.showReference === true, closed: false,
   };
 }
-export async function openReadingDocument(ownerId: string, fingerprint: string, title: string, format: 'pdf' | 'epub') {
-  const id = documentId(ownerId, fingerprint);
+export async function openReadingDocument(ownerId: string, fingerprint: string, title: string, format: ReadingFormat) {
+  const id = documentId(ownerId, fingerprint, format);
   const existing = await getReadingDocument(ownerId, id);
   if (existing) return existing;
   const state = emptyReadingState();

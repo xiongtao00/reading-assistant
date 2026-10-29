@@ -4,7 +4,9 @@ const storeName = 'files';
 const activeKey = 'reading-active-file-v1';
 const workspaceKey = 'reading-workspace-v2';
 export type CachedWorkspace = { ids: string[]; activeId: string | null };
-export type CachedReadingFile = { id: string; documentId: string; name: string; type: string; blob: Blob };
+export type CachedReadingResource = { path: string; blob: Blob; type: string };
+export type ReadingFileContext = { resources?: CachedReadingResource[]; path?: string };
+export type CachedReadingFile = ReadingFileContext & { id: string; documentId: string; name: string; type: string; blob: Blob };
 
 async function database(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -30,9 +32,9 @@ async function operation<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
 export function activeFileId() { return sessionStorage.getItem(activeKey); }
 export function activateFile(id: string) { sessionStorage.setItem(activeKey, id); }
 export function deactivateFile() { sessionStorage.removeItem(activeKey); }
-export async function cacheReadingFile(file: File, documentId: string): Promise<string> {
+export async function cacheReadingFile(file: File, documentId: string, context: ReadingFileContext = {}): Promise<string> {
   const id = crypto.randomUUID();
-  await operation('readwrite', store => store.put({ id, documentId, name: file.name, type: file.type, blob: file } satisfies CachedReadingFile));
+  await operation('readwrite', store => store.put({ id, documentId, name: file.name, type: file.type, blob: file, ...context } satisfies CachedReadingFile));
   return id;
 }
 export async function removeCachedFile(id: string) { await operation('readwrite', store => store.delete(id)); }

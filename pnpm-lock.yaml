@@ -83,12 +83,18 @@ importers:
       drizzle-orm:
         specifier: ^0.40.1
         version: 0.40.1(@opentelemetry/api@1.9.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.15.4)(better-sqlite3@12.9.0)(gel@2.2.0)(kysely@0.28.8)(pg@8.16.3)
+      fflate:
+        specifier: 0.8.2
+        version: 0.8.2
       formidable:
         specifier: 1.2.6
         version: 1.2.6
       handlebars:
         specifier: 4.7.8
         version: 4.7.8
+      htmlparser2:
+        specifier: 8.0.2
+        version: 8.0.2
       nanoid:
         specifier: 5.1.5
         version: 5.1.5
@@ -101,6 +107,9 @@ importers:
       pg:
         specifier: ^8.14.1
         version: 8.16.3
+      remark-parse:
+        specifier: 11.0.0
+        version: 11.0.0
       resend:
         specifier: 4.1.2
         version: 4.1.2(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -116,6 +125,9 @@ importers:
       twilio:
         specifier: 5.5.2
         version: 5.5.2
+      unified:
+        specifier: 11.0.5
+        version: 11.0.5
       validation-better-auth:
         specifier: 1.1.1
         version: 1.1.1(@tanstack/react-start@1.166.8(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(vite@6.4.1(@types/node@22.19.2)(jiti@2.6.1)(lightningcss@1.31.1)(terser@5.44.1)(tsx@4.21.0)(yaml@2.8.2)))(better-sqlite3@12.9.0)(drizzle-kit@0.30.5)(drizzle-orm@0.40.1(@opentelemetry/api@1.9.0)(@types/better-sqlite3@7.6.13)(@types/pg@8.15.4)(better-sqlite3@12.9.0)(gel@2.2.0)(kysely@0.28.8)(pg@8.16.3))(next@16.0.7(@opentelemetry/api@1.9.0)(@playwright/test@1.58.2)(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(pg@8.16.3)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(vitest@3.0.9(@types/debug@4.1.12)(@types/node@22.19.2)(@vitest/ui@3.0.9)(jiti@2.6.1)(lightningcss@1.31.1)(terser@5.44.1)(tsx@4.21.0)(yaml@2.8.2))(vue@3.5.25(typescript@5.9.3))

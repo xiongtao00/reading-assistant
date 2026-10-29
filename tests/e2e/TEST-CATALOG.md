@@ -1140,3 +1140,97 @@ Verify 阶段使用 Playwright 实际走查并检查截图（agent-browser 不�
 | 150 页文档第 80 页走查 | 连续放大/缩小内容漂移低于 1 像素 |
 
 Verify 使用 Playwright 走查（agent-browser 不可用）。覆盖事件传入的鼠标坐标、触屏中点、Safari 指针位置、工具栏视口中心、连续原生事件、水平滚动和不同页面尺寸。保留自然滚动、原文跳转、按需绘制、高清输出及选区回归。阅读 UI 仅存在于 Next，Nuxt/TanStack 阅读 E2E 不适用，两端完成类型检查和构建。隔离 SQLite 测试结束后恢复常规 Next 构建，未修改 PostgreSQL 配置。
+
+## EPUB、Markdown、TXT 阅读
+
+- 接受 `.pdf`、`.epub`、`.md`、`.markdown`、`.txt`，支持混合多文件；不支持、空文本、损坏或过大的文件显示原因，不影响已打开文档。
+- EPUB 按 OPF spine 顺序显示章节正文，排除导航/脚本/样式，保留短段落、中文和实体；提供目录与章节定位。
+- Markdown 展示标题、列表、引用、代码及正文；TXT 保留换行和空行。导入的 HTML/脚本不执行，不加载外部图片。
+- 非 PDF 文件可拖选或键盘选择正文生成问题；卡片记录段落位置，点击引用回到原文，收藏标记可重新打开折叠卡片。
+- 回答、卡片状态、当前段落在刷新/关闭重开后恢复；同内容改名复用记录，混合格式切换各自独立。
+- 中英文文案完整；PDF 阅读、选择、缩放及保存不回归。
+- Verify：先实际浏览走查，再根据 DOM 编写 E2E；AI 使用固定响应，数据库使用隔离 SQLite。
+- 用户确认仅扩展现有 Next 阅读器；Nuxt/TanStack 无阅读器，不新增。三端仍执行类型检查和构建，共享解析和配置实现于 libs/config。
+
+
+### EPUB、Markdown、TXT 验证结果（2026-10-27）
+
+| 范围 | 结果 |
+| --- | --- |
+| 阅读领域、格式解析和保存队列单元测试 | 31/31 通过 |
+| 新格式导入/提问/回答/引用/恢复 E2E | 8/8 通过（Chromium） |
+| PDF、多文件及全部阅读 E2E | 合计 35/35 通过（Chromium） |
+| Next/Nuxt/TanStack 类型检查 | 全部通过 |
+| Next/Nuxt/TanStack 生产构建 | 全部通过 |
+| TanStack Cloudflare 构建后预览 `/en` | HTTP 200，无 SSR 错误 |
+
+用户明确选择仅扩展现有 Next 阅读器，Nuxt/TanStack 阅读 E2E 不适用。agent-browser 未安装，Verify 阶段使用 Playwright 实际走查并检查 EPUB、Markdown 截图，然后基于真实 DOM 编写 `reading-formats.spec.ts`。新增用例覆盖三种格式的选择、问答、提交、引用、标记、字号、进度、刷新、关闭重开，EPUB spine/目录、Markdown 结构与别名、安全渲染、混合 PDF 标签、失败导入保留当前文件、英文和 UTF-16 文本。修正书末留白以使末章及末段定位准确。
+
+测试使用 `/private/tmp/reading-formats-e2e.sqlite` 与固定 AI 响应，不调用付费模型，不更改原数据库配置。构建仍有现有的 Next middleware/配置弃用及 urllib external 提示、Nuxt 依赖/sourcemap 提示、TanStack 大 chunk 提示，均未阻断构建。Cloudflare 复用 `pnpm build` 的 CF 产物，以 `pnpm exec wrangler dev --port 7003` 验证，避免占用现有 7001 服务。
+
+命令：
+
+```bash
+pnpm exec vitest run tests/reading-parser.test.ts tests/reading-text-parser.test.ts tests/reading-documents.test.ts tests/reading-workspace.test.ts tests/reading-autosave.test.ts tests/reading-evaluation.test.ts
+E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright test --config=tests/e2e/playwright.config.ts reading-formats.spec.ts reading-persistence.spec.ts pdf-selection.spec.ts
+```
+
+## 中文旧编码与文档图片
+
+- TXT/Markdown 优先 UTF-8，支持 BOM UTF-16 和严格 GB18030（兼容 GBK/GB2312）；用户的《1626-细说汉字.txt》原文件不改写，直接打开显示正确中文。
+- EPUB 显示书内相对路径图片、封面 SVG 中引用的图片和图文段落；脚本/外部资源仍不执行或自动加载，图片不改变旧问答的文本段落编号。
+- Markdown 支持 HTTPS/HTTP、内嵌 data 图片与引用式图片；本地相对图片通过“打开文件夹”导入，刷新仍恢复，图片不上传服务端。
+- 图片失败有提示，不影响正文及问答；异步加载、刷新、字号变化后保持阅读原文位置。禁用脚本 URL 和文件系统 URL。
+- 用户既定范围：仅现有 Next 阅读器；共享代码及中英文文案同步，三端类型/构建与 CF 预览仍验证。
+
+
+### 中文旧编码与文档图片验证结果（2026-10-27）
+
+| 范围 | 结果 |
+| --- | --- |
+| 解析、资源路径、缓存、问答保存单元测试 | 37/37 通过 |
+| 新增 GB18030、EPUB/Markdown 图片、延迟加载/失败、文件夹 E2E | 7/7 通过 |
+| 完整 PDF、EPUB、Markdown、TXT 阅读回归 | 42/42 通过（Chromium） |
+| 图片失败定位专项重复验证 | 3/3 通过 |
+| Next/Nuxt/TanStack 类型检查与生产构建 | 全部通过 |
+| TanStack Cloudflare 构建后 `/en` 预览 | HTTP 200，无 SSR 错误 |
+| 用户提供的《细说汉字》原 TXT 实际走查 | GB18030 正确解码，正文正常，无替换字符，原文件未改写 |
+
+Verify 阶段使用 Playwright（agent-browser 未安装）实际走查用户 TXT、EPUB 内嵌/SVG 包装图片、Markdown 网络/data 图片和本地文件夹，检查图文截图，并验证本地资源刷新恢复；随后基于真实 DOM 编写 `reading-images.spec.ts`。EPUB 图片不占用原有文字段落编号，覆盖问答回跳、Blob URL 释放与重新挂载。Markdown 本地图片补导入保留已有问答，刷新重建图片，图片字节不上传解析 API。原始 HTML 与脚本 URL 不执行。
+
+修正图片从浏览器失败图标切换为错误占位时的分阶段尺寸变化：同步捕获滚动几何，ResizeObserver 补偿段落偏移，并忽略补偿自身排队产生的滚动事件，防止后续尺寸变化覆盖正确锚点。延迟图片成功与失败均回归定位及刷新。
+
+用户既定范围仅现有 Next 阅读器，Nuxt/TanStack 无阅读 UI，不新增阅读器。测试使用 `/private/tmp/reading-images-e2e.sqlite`，AI 固定响应、网络图片本地拦截，不调用付费 AI；保留原 `.env` 和数据库配置。构建仍有既有依赖 external、弃用、sourcemap 和大 chunk 提示，未阻断验证。CF 在 7003 端口验证，不占用用户 7001 服务。
+
+```bash
+pnpm exec vitest run tests/reading-parser.test.ts tests/reading-text-parser.test.ts tests/reading-images.test.ts tests/reading-workspace.test.ts tests/reading-documents.test.ts tests/reading-autosave.test.ts tests/reading-evaluation.test.ts
+E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright test --config=tests/e2e/playwright.config.ts reading-images.spec.ts reading-formats.spec.ts reading-persistence.spec.ts pdf-selection.spec.ts
+```
+
+## 非 PDF 阅读区手势缩放
+
+- EPUB、TXT、Markdown 阅读区内的 Ctrl+wheel / 触控板 pinch、Safari gesture、触屏双指手势只改变阅读正文的比例，禁止触发浏览器整页缩放。
+- 连续原生事件必须读取最新比例，到达 60% / 200% 边界仍取消默认浏览器缩放；侧栏、品牌栏、工具栏及滚动容器尺寸保持不变。
+- 普通滚轮与单指滚动不拦截，阅读区外手势不受影响；切换/关闭文件时清理监听器。刷新仍恢复各文件比例及阅读位置。
+- PDF 与非 PDF 复用同一手势控制器，保留既有 PDF 选区、缩放清晰度、锚点与页面缩放拦截回归。
+- 既定范围仅现有 Next 阅读器；三端执行类型检查、构建，阅读 E2E 仅 Next。
+
+
+### 非 PDF 阅读区手势缩放验证结果（2026-10-27）
+
+| 范围 | 结果 |
+| --- | --- |
+| EPUB、Markdown、TXT 新增手势用例 | 3/3 通过 |
+| 全部阅读、图片、PDF 缩放和保存 E2E | 45/45 通过（Chromium） |
+| 阅读解析/缓存/保存单元测试 | 37/37 通过 |
+| Next/Nuxt/TanStack 类型检查与构建 | 全部通过 |
+
+根因是 TextViewer 未注册原生缩放监听。抽出 `reader-gestures.ts`，PDF 保留兼容导出，文本阅读器接入同一非 passive 手势控制器；比例及回调用 ref 持有最新值，连续原生事件不依赖 React 提交时机。阅读正文设置 touch-action: pan-x pan-y，保留单指拖动，禁止原生双指整页缩放。
+
+Verify 使用 Playwright 实际 Ctrl+wheel 走查三种文件，正文从 18px 增至约 21.99px，visualViewport.scale 与 devicePixelRatio 保持 1，页头宽度不变；随后基于真实 DOM 编写 `reading-gestures.spec.ts`。新增测试覆盖真实滚轮、连续手势、上下限、触屏事件、Safari gesture 事件、阅读区外事件、普通滚轮、固定容器几何、比例刷新恢复和卸载后监听器清理。Safari/触屏分支通过 Chromium 内合成事件验证，未声称真实 Safari 或移动设备走查。
+
+用户既定范围仅 Next 阅读器，Nuxt/TanStack 无阅读界面，未新增。无共享服务端库变更；三端编译验证通过。测试使用隔离 SQLite 与固定 AI/图片响应，无付费 AI 调用；未更改数据库配置，结束后恢复原环境的 Next 构建。既有构建 external、弃用、sourcemap、大 chunk 提示仍存在，未阻断验证。
+
+```bash
+E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright test --config=tests/e2e/playwright.config.ts reading-gestures.spec.ts reading-images.spec.ts reading-formats.spec.ts reading-persistence.spec.ts pdf-selection.spec.ts
+```

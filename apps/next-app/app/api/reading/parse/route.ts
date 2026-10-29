@@ -1,6 +1,6 @@
-import { parseEpub, parsePlainPdfText } from "@libs/reading/parser";
+import { parseReadableDocument, ReadingParseError } from "@libs/reading/text-parser";
 import { documentId, fileFingerprint, getReadingDocument, openReadingDocument } from "@libs/reading/documents";
-import { readingConfig } from "@libs/reading/session";
+import { readingConfig, readingFormat } from "@libs/reading/session";
 import { readingOwner, allowReadingWrite, readingJson } from "@/components/reading/server-owner";
 import { spawn } from "node:child_process";
 import path from "node:path";
@@ -33,26 +33,27 @@ export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") || "";
   let file: File;
   if (contentType.toLowerCase().includes("multipart/form-data")) {
-    try { const form = await request.formData(); const value = form.get("file"); if (!(value instanceof File)) return Response.json({ code: "file_required", message: "请选择 PDF 或 EPUB 文件。" }, { status: 400 }); file = value; }
-    catch (error) { console.error("reading upload multipart parse failed", { contentType, error }); return Response.json({ code: "invalid_multipart", message: "上传请求格式无效，请重新选择文件后再试。" }, { status: 400 }); }
+    try { const form = await request.formData(); const value = form.get("file"); if (!(value instanceof File)) return readingJson({ code: "file_required" }, 400); file = value; }
+    catch (error) { console.error("reading upload multipart parse failed", { contentType, error }); return readingJson({ code: "invalid_multipart" }, 400); }
   } else {
     const name = decodeURIComponent(request.headers.get("x-file-name") || "未命名文件");
     file = new File([await request.arrayBuffer()], name, { type: contentType });
   }
   const name = file.name || "未命名文件";
-  const ext = name.split(".").pop()?.toLowerCase();
-  if (ext !== "pdf" && ext !== "epub") return Response.json({ code: "unsupported_format", message: "仅支持 PDF 和 EPUB。" }, { status: 415 });
-  if (file.size > readingConfig.maxFileBytes) return Response.json({ code: "file_too_large", message: "文件不能超过 50MB。" }, { status: 413 });
+  const format = readingFormat(name);
+  if (!format) return readingJson({ code: "unsupported_format" }, 415);
+  if (file.size > readingConfig.maxFileBytes) return readingJson({ code: "file_too_large" }, 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const owner = await readingOwner(request);
   const fingerprint = fileFingerprint(bytes);
-  const existing = await getReadingDocument(owner.id, documentId(owner.id, fingerprint));
-  if (existing) return readingJson({ status: "ready", document: existing, scope: owner.scope });
-  const document = ext === "epub" ? parseEpub(bytes, name.replace(/\.epub$/i, "")) : { title: name.replace(/\.pdf$/i, ""), ...(await extractPdfInNode(bytes)) };
-  if (!document.paragraphs.length) return Response.json({ code: "no_text", message: "文件中没有可提取的文本，请确认不是扫描件。" }, { status: 422 });
-  const saved = await openReadingDocument(owner.id, fingerprint, name, ext);
+  const existing = await getReadingDocument(owner.id, documentId(owner.id, fingerprint, format));
+  if (existing && format === "pdf") return readingJson({ status: "ready", document: existing, scope: owner.scope });
+  const hasText = format === "pdf" ? (await extractPdfInNode(bytes)).paragraphs.length > 0 : parseReadableDocument(bytes, format, name).blocks.length > 0;
+  if (!hasText) return readingJson({ code: "no_text" }, 422);
+  const saved = await openReadingDocument(owner.id, fingerprint, name, format);
   return readingJson({ status: "ready", document: saved, scope: owner.scope });
   } catch (error) {
+    if (error instanceof ReadingParseError) return readingJson({ code: error.code }, 422);
     console.error("reading open failed", error);
     return readingJson({ code: "open_failed" }, 503);
   }

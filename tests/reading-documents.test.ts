@@ -24,6 +24,14 @@ describe('owner-scoped reading documents', () => {
     const concurrent = await Promise.all(Array.from({ length: 4 }, () => openReadingDocument('guest:one', fingerprint, 'first.pdf', 'pdf')));
     expect(new Set(concurrent.map(document => document.id)).size).toBe(1);
   });
+  it('separates Markdown and TXT interpretations of the same bytes, while aliases share records', async () => {
+    const markdown = await openReadingDocument('guest:one', fingerprint, 'notes.md', 'markdown');
+    const text = await openReadingDocument('guest:one', fingerprint, 'notes.txt', 'txt');
+    const renamed = await openReadingDocument('guest:one', fingerprint, 'renamed.markdown', 'markdown');
+    expect(markdown.id).not.toBe(text.id);
+    expect(renamed.id).toBe(markdown.id);
+    expect((await getReadingDocument('guest:one', text.id))?.format).toBe('txt');
+  });
   it('round-trips independent cards, all answer states, progress and scale', async () => {
     const document = await openReadingDocument('user:one', fingerprint, 'first.pdf', 'pdf');
     const state = { cards: [card(), card()], currentPage: 2, scale: 2.25 };

@@ -1,26 +1,13 @@
-import { unzipSync, strFromU8 } from "fflate";
 import type { ReadingParagraph } from "./schemas";
 import { inflateSync, inflateRawSync } from "node:zlib";
 
 export type ParsedDocument = { title: string; paragraphs: ReadingParagraph[] };
 
-function cleanHtml(html: string) {
-  return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-}
+import { parseReadableEpub } from './text-parser';
 
-export function parseEpub(buffer: Uint8Array, fallbackTitle = "未命名 EPUB"): ParsedDocument {
-  const files = unzipSync(buffer);
-  const paragraphs: ReadingParagraph[] = [];
-  let index = 0;
-  for (const [name, data] of Object.entries(files)) {
-    if (!/\.(xhtml|html?|xml)$/i.test(name) || /container|toc|nav/i.test(name)) continue;
-    const text = cleanHtml(strFromU8(data));
-    if (text.length < 20) continue;
-    for (const part of text.split(/(?<=[。！？.!?])\s+/).map((item) => item.trim()).filter((item) => item.length > 20)) {
-      paragraphs.push({ id: `p-${index++}`, text: part, locator: { href: name } });
-    }
-  }
-  return { title: fallbackTitle, paragraphs };
+export function parseEpub(buffer: Uint8Array, fallbackTitle = 'EPUB'): ParsedDocument {
+  const content = parseReadableEpub(buffer, fallbackTitle);
+  return { title: content.title, paragraphs: content.blocks.filter(block => block.paragraph).map(block => ({ id: block.id, text: block.text, locator: { href: block.href } })) };
 }
 
 export async function parsePlainPdfText(buffer: Uint8Array, fallbackTitle = "未命名 PDF"): Promise<ParsedDocument> {

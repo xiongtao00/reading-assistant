@@ -1,5 +1,5 @@
 import { InferSelectModel, InferInsertModel } from "drizzle-orm";
-import { pgTable, text, timestamp, jsonb, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, integer, index } from "drizzle-orm/pg-core";
 import { user } from "./user";
 export const readingBook = pgTable("reading_book", { id: text("id").primaryKey(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }), title: text("title").notNull(), format: text("format").notNull(), paragraphs: jsonb("paragraphs").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull() });
 export const readingCard = pgTable("reading_card", { id: text("id").primaryKey(), userId: text("user_id").references(() => user.id, { onDelete: "cascade" }), bookId: text("book_id").notNull(), question: text("question").notNull(), answer: text("answer").notNull(), evaluation: jsonb("evaluation").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull() });
@@ -20,4 +20,13 @@ export const readingImportSnapshot = pgTable("reading_import_snapshot", {
   parserId: text("parser_id").notNull(), parserVersion: text("parser_version").notNull(),
   modelVersion: integer("model_version").notNull(), payload: jsonb("payload").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const readingWebPage = pgTable("reading_web_page", {
+  documentId: text("document_id").primaryKey().references(() => readingDocument.id, { onDelete: "cascade" }),
+  url: text("url").notNull(), fetchedAt: text("fetched_at").notNull(), checkedAt: text("checked_at").notNull(),
+}, table => [index("reading_web_page_url_idx").on(table.url)]);
+export const readingWebImage = pgTable("reading_web_image", {
+  id: text("id").primaryKey(), documentId: text("document_id").notNull().references(() => readingDocument.id, { onDelete: "cascade" }),
+  path: text("path").notNull(), mediaType: text("media_type").notNull(), data: text("data").notNull(),
 });

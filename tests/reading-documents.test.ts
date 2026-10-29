@@ -6,16 +6,18 @@ vi.mock('@libs/database', async () => {
   const sqlite = new Database(':memory:');
   sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE reading_import_snapshot (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, snapshot_id TEXT NOT NULL, parser_id TEXT NOT NULL, parser_version TEXT NOT NULL, model_version INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE reading_web_page (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, url TEXT NOT NULL, fetched_at TEXT NOT NULL, checked_at TEXT NOT NULL);
+    CREATE TABLE reading_web_image (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES reading_document(id) ON DELETE CASCADE, path TEXT NOT NULL, media_type TEXT NOT NULL, data TEXT NOT NULL);
     CREATE TABLE reading_card (id TEXT PRIMARY KEY, user_id TEXT, book_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, evaluation TEXT NOT NULL, created_at INTEGER NOT NULL);`);
-  return { db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot };
+  return { db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
-import { db, readingDocument, readingCard, readingImportSnapshot } from '@libs/database';
+import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
 import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
 const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
-beforeEach(async () => { await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
+beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
   it('recognizes identical content under a different name and separates same-name content', async () => {
     const first = await openReadingDocument('guest:one', fingerprint, 'first.pdf', 'pdf');
@@ -114,4 +116,93 @@ describe('immutable reading imports', () => {
     expect((await getReadingDocument('user:one', document.id))?.revision).toBe(1);
     expect(await getReadingImport('user:one', document.id)).toEqual(snapshot);
   });
+});
+
+
+import { importWebPage, getWebImage, listWebVersions } from '../libs/reading/web-service.server';
+import { readingWebHtml } from './e2e/fixtures/reading-web';
+import { docxPicture } from './e2e/fixtures/reading-docx';
+describe('immutable web versions and resources', () => {
+  it('persists article/images, reopens without fetching, reuses unchanged content and keeps old answers on refetch', async () => {
+    let version = 1, imageFails = false;
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith('.png')) { if (imageFails) throw new Error('Image unavailable'); return { bytes: docxPicture, contentType: 'image/png', url }; }
+      return { bytes: new TextEncoder().encode(readingWebHtml(version)), contentType: 'text/html; charset=UTF-8', url };
+    });
+    const first = await importWebPage('guest:one', { url: 'https://articles.test/story#one' }, fetcher);
+    expect(first.document.format).toBe('web'); expect(first.snapshot.resources).toHaveLength(1);
+    const image = await getWebImage('guest:one', first.document.id, first.snapshot.resources[0].path);
+    expect(image?.bytes).toEqual(docxPicture); expect(await getWebImage('guest:other', first.document.id, first.snapshot.resources[0].path)).toBeNull();
+    const c = { ...card(), page: 1, sourceReference: referenceFor(first.snapshot.snapshotId, 'web', first.snapshot.content, 1, 0) };
+    await saveReadingDocument('guest:one', first.document.id, 0, { ...emptyReadingState(), cards: [c] });
+    const requests = fetcher.mock.calls.length;
+    const reopened = await importWebPage('guest:one', { url: 'https://articles.test/story' }, fetcher);
+    expect(reopened.document.id).toBe(first.document.id); expect(reopened.unchanged).toBeUndefined(); expect(reopened).toHaveProperty('cached', true);
+    expect(fetcher).toHaveBeenCalledTimes(requests);
+    imageFails = true;
+    const unchanged = await importWebPage('guest:one', { documentId: first.document.id }, fetcher);
+    expect(unchanged.unchanged).toBe(true); expect(unchanged.snapshot).toEqual(first.snapshot);
+    version = 2;
+    const second = await importWebPage('guest:one', { documentId: first.document.id }, fetcher);
+    expect(second.document.id).not.toBe(first.document.id); expect(second.document.state.cards).toEqual([]);
+    expect(second.snapshot.source).toMatchObject({ previousDocumentId: first.document.id });
+    expect((await getReadingDocument('guest:one', first.document.id))?.state.cards[0]).toEqual(c);
+    expect(await getReadingImport('guest:one', first.document.id)).toEqual(first.snapshot);
+    expect(await listWebVersions('guest:one', first.document.id)).toHaveLength(2);
+    expect(await listWebVersions('guest:other', first.document.id)).toEqual([]);
+    await expect(importWebPage('guest:other', { documentId: first.document.id }, fetcher)).rejects.toThrow('not_found');
+    const other = await importWebPage('guest:other', { url: 'https://articles.test/story' }, fetcher);
+    expect(other.document.id).not.toBe(second.document.id);
+  });
+  it('keeps failed imports out of version history and sanitizes SVG resources', async () => {
+    const bad = vi.fn(async (url: string) => ({ bytes: new TextEncoder().encode('<html><body>Loading...</body></html>'), contentType: 'text/html', url }));
+    await expect(importWebPage('user:one', { url: 'https://articles.test/empty' }, bad)).rejects.toThrow('no_article');
+    expect(await db.select().from(readingWebPage)).toHaveLength(0);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="bad()"><script>bad()</script><foreignObject>bad</foreignObject><image href="http://127.0.0.1/private"/><rect width="10" height="10" fill="green"/></svg>';
+    const fetcher = vi.fn(async (url: string) => ({ bytes: new TextEncoder().encode(url.endsWith('.png') ? svg : readingWebHtml()), contentType: url.endsWith('.png') ? 'image/svg+xml' : 'text/html', url }));
+    const imported = await importWebPage('user:one', { url: 'https://articles.test/svg' }, fetcher);
+    const asset = await getWebImage('user:one', imported.document.id, imported.snapshot.resources[0].path);
+    expect(asset?.bytes.toString()).toContain('<rect'); expect(asset?.bytes.toString()).not.toMatch(/script|foreignObject|onload|127.0.0.1/);
+  });
+});
+
+
+import { readingConfig } from '../config/reading';
+it('selects web images deterministically when the total resource budget is reached', async () => {
+  const previousLimit = readingConfig.web.maxImageTotalBytes;
+  readingConfig.web.maxImageTotalBytes = docxPicture.byteLength * 2;
+  let reverse = false;
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith('.png')) {
+      const index = url.includes('/a.png') ? 0 : url.includes('/b.png') ? 1 : 2;
+      await new Promise(resolve => setTimeout(resolve, (reverse ? index : 2-index) * 5));
+      return { bytes: docxPicture, contentType: 'image/png', url };
+    }
+    return { bytes: new TextEncoder().encode(readingWebHtml().replace('<figure>', '<figure><img src="/a.png"/><img src="/b.png"/>')), contentType: 'text/html', url };
+  });
+  try {
+    const first = await importWebPage('guest:budget', { url: 'https://articles.test/budget' }, fetcher);
+    const paths = first.snapshot.resources.map(resource => resource.path);
+    expect(paths).toEqual(['a.png','b.png'].map(name => fileFingerprint(new TextEncoder().encode(`https://articles.test/${name}`))));
+    reverse = true;
+    const again = await importWebPage('guest:budget', { documentId: first.document.id }, fetcher);
+    expect(again.document.id).toBe(first.document.id); expect(again.unchanged).toBe(true);
+  } finally { readingConfig.web.maxImageTotalBytes = previousLimit; }
+});
+
+it('retries a transient image failure and saves all chapter resources', async () => {
+  const { ReadingWebError } = await import('../libs/reading/web-network.server');
+  const counts = new Map<string, number>();
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.endsWith('.png')) {
+      const count = (counts.get(url) || 0) + 1; counts.set(url, count);
+      if (url.endsWith('/chapter-3.png') && count === 1) throw new ReadingWebError('fetch_timeout');
+      return { bytes: docxPicture, contentType: 'image/png', url };
+    }
+    const images = Array.from({ length: 18 }, (_, i) => `<img src="/chapter-${i}.png"/>`).join('');
+    return { bytes: new TextEncoder().encode(readingWebHtml().replace('<figure>', `${images}<figure>`)), contentType: 'text/html', url };
+  });
+  const result = await importWebPage('guest:chapter-images', { url: 'https://articles.test/chapter' }, fetcher);
+  expect(result.snapshot.resources).toHaveLength(19);
+  expect(counts.get('https://articles.test/chapter-3.png')).toBe(2);
 });

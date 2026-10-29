@@ -1,6 +1,6 @@
 # 统一阅读导入模型（第 1 步）
 
-第 1 步范围：共享导入模型及 Next 阅读器。PDF、EPUB、Markdown（含 .markdown）、TXT 的入口保持不变；当时未开放新格式；DOCX 已在下文第 2 步接入，DOC、MOBI 和网页抓取尚未开放。Nuxt/TanStack 仍保持模板站范围。
+第 1 步范围：共享导入模型及 Next 阅读器。PDF、EPUB、Markdown（含 .markdown）、TXT 的入口保持不变；当时未开放新格式；DOCX 已在下文第 2 步接入，DOC/MOBI 尚未开放，网页抓取见第 3 步说明。Nuxt/TanStack 仍保持模板站范围。
 
 ## 数据与职责
 
@@ -47,3 +47,7 @@ DOCX 文件身份使用独立格式命名空间，不更改 PDF/EPUB/Markdown/TX
 安全与边界：上传上限 50MiB、总声明解压上限 100MiB、正文 200 万字符/2 万块；无外部关系请求，不执行对象/宏/原始 HTML，拒绝 DTD/entity 声明，忽略删除/隐藏文字和字段指令。损坏包使用 invalid_file，空白使用 no_text，超限使用 text_too_large。只有 DOCX 被开放，DOC/DOCM/MOBI/网页仍不接受。流式排版不复制 Word 纸张布局，复杂编号格式/多级重启、页眉页脚、脚注、图表及嵌套表格网格尚不支持；嵌套表格文字保留。
 
 实现参考：[WordprocessingML 表格](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-insert-a-table-into-a-word-processing-document)、[OOXML 图片及关系](https://learn.microsoft.com/en-us/office/dev/add-ins/word/create-better-add-ins-for-word-with-office-open-xml)。测试还使用独立 python-docx 库读取测试夹具，并用该库实际生成带图片及合并表格的 DOCX 交叉验证解析器；临时文档位于 /private/tmp，未将用户文档加入仓库。
+
+## 第 3 步：网页阅读
+
+网页来源现已接入，正文/图片快照及重新抓取使用独立内容身份和版本索引，不改写旧问答。详见 [reading-web.md](./reading-web.md)。

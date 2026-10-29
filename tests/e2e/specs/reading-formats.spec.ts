@@ -75,7 +75,7 @@ for (const format of ['epub', 'markdown', 'txt'] as const) {
     await expect(card).toHaveCount(0);
     await page.locator('[data-paragraph="2"]').getByRole('button', { name: '打开问答卡片' }).click();
     await expect(card.locator('textarea')).toHaveValue(`${format} 的回答`);
-    await page.getByRole('button', { name: '放大文字' }).click();
+    await page.locator('.text-reader-scroll').evaluate(root => root.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log(1.2) / .002, ctrlKey: true, bubbles: true, cancelable: true })));
     await scrollToParagraph(page, 20);
     await expect.poll(async () => (await saved(page)).state.currentPage).toBe(20);
     await expect(status(page)).toHaveAttribute('data-status', 'saved');
@@ -83,7 +83,7 @@ for (const format of ['epub', 'markdown', 'txt'] as const) {
     await expect(card.locator('textarea')).toHaveValue(`${format} 的回答`);
     await expect(card.locator('textarea')).toBeDisabled();
     await expect(card.getByRole('button', { name: '隐藏答案', exact: true })).toBeVisible();
-    await expect(page.locator('.text-font-controls span')).toHaveText('120%');
+    await expect.poll(() => page.locator('.text-reader-document').evaluate(node => Number(getComputedStyle(node).zoom))).toBeCloseTo(1.2, 2);
     await expect.poll(async () => (await saved(page)).state.currentPage).toBe(20);
     const recoveredTop = await page.locator('[data-paragraph="20"]').evaluate(block => block.getBoundingClientRect().top - block.closest('.text-reader-scroll')!.getBoundingClientRect().top);
     expect(recoveredTop).toBeCloseTo(24, 0);
@@ -104,7 +104,8 @@ test('EPUB follows spine order, keeps short paragraphs and navigates chapters wi
   await expect(blocks.nth(26)).toHaveText('短句。');
   await expect(blocks.nth(27)).toHaveText('第二章：复习');
   await expect(page.locator('.text-reader-document')).not.toContainText('EPUB 导航');
-  await page.getByRole('combobox', { name: '目录' }).selectOption({ label: '第二章：复习' });
+  await expect(page.locator('.text-reader-toolbar')).toHaveCount(0);
+  await scrollToParagraph(page, 28);
   await expect.poll(async () => (await saved(page)).state.currentPage).toBe(28);
   expect(await page.evaluate(() => (window as Window & { __readingInjected?: boolean }).__readingInjected)).toBeUndefined();
   expect(trackers).toEqual([]);
@@ -184,7 +185,7 @@ test('English UI supports UTF-16 TXT, literal markup and format-specific identit
   const first = await upload(page, { name: 'unicode.TXT', mimeType: 'text/plain', buffer });
   await expect(page.getByTestId('reading-paragraph').first()).toHaveText('标题\n第二行');
   await expect(page.getByTestId('reading-paragraph').nth(1)).toHaveText('<script>literal markup</script>');
-  await expect(page.getByRole('button', { name: 'Increase text size' })).toBeVisible();
+  await expect(page.locator('.text-reader-toolbar')).toHaveCount(0);
   const markdown = await upload(page, { name: 'unicode.md', mimeType: 'text/markdown', buffer });
   expect(markdown.id).not.toBe(first.id);
   await expect(page.getByRole('tab')).toHaveCount(2);

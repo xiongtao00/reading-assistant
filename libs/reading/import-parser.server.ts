@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import type { ReadingFormat } from '../../config/reading';
+import type { ReadingFileFormat } from '../../config/reading';
 import { parseReadableDocument, type ReadableContent } from './text-parser';
 
 function extractPdfInNode(buffer: Uint8Array): Promise<{ paragraphs: Array<{ id: string; text: string; locator: { page: number; y?: number } }> }> {
@@ -23,7 +23,7 @@ function extractPdfInNode(buffer: Uint8Array): Promise<{ paragraphs: Array<{ id:
 }
 
 /** Existing adapters share the same normalized output; future formats plug in here. */
-export async function parseReadingImport(bytes: Uint8Array, format: ReadingFormat, name: string): Promise<ReadableContent> {
+export async function parseReadingImport(bytes: Uint8Array, format: ReadingFileFormat, name: string): Promise<ReadableContent> {
   if (format !== 'pdf') return parseReadableDocument(bytes, format, name.replace(/\.[^.]+$/, ''));
   const parsed = await extractPdfInNode(bytes);
   return { title: name, blocks: parsed.paragraphs.map(paragraph => ({ id: paragraph.id, text: paragraph.text, kind: 'paragraph', page: paragraph.locator.page })) };

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ReadingFormat } from '../../config/reading';
+import type { ReadingFormat, ReadingFileFormat } from '../../config/reading';
 import type { ReadableContent } from './text-parser';
 
 /** A citation always belongs to one immutable import, never to the latest parser output. */
@@ -13,8 +13,8 @@ export const readingReferenceSchema = z.object({
 export type ReadingReference = z.infer<typeof readingReferenceSchema>;
 export type ReadingImportSummary = { snapshotId: string; modelVersion: 1; parser: { id: string; version: string } };
 export type ReadingSource =
-  | { kind: 'file'; name: string; format: ReadingFormat; fingerprint: string; mediaType: string; byteLength: number }
-  | { kind: 'web'; url: string; finalUrl: string; fetchedAt: string; fingerprint: string };
+  | { kind: 'file'; name: string; format: ReadingFileFormat; fingerprint: string; mediaType: string; byteLength: number }
+  | { kind: 'web'; url: string; finalUrl: string; fetchedAt: string; fingerprint: string; previousDocumentId?: string };
 export type ReadingImportSnapshot = ReadingImportSummary & {
   documentId: string; createdAt: string; source: ReadingSource;
   content: Omit<ReadableContent, 'assets' | 'basePath'>;
@@ -31,3 +31,5 @@ export function resolvesReference(snapshot: ReadingImportSnapshot, reference: Re
   if (locator.kind === 'page') return snapshot.source.kind === 'file' && snapshot.source.format === 'pdf' && snapshot.content.blocks.some(block => block.page === locator.page);
   return snapshot.content.blocks.some(block => block.id === locator.blockId && block.paragraph === locator.paragraph && block.href === locator.href);
 }
+
+export type ReadingWebVersion = { id: string; title: string; fetchedAt: string };

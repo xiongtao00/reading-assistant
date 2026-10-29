@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Check, Eye, FileUp, Heart, LoaderCircle, MapPin, Sparkles, X } from "lucide-react";
+import { BookOpen, Check, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, MoreHorizontal, Sparkles, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
 import { useTranslation } from "@/hooks/use-translation";
@@ -12,6 +12,16 @@ const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then
 export default function Home() {
   const { t } = useTranslation(); const text = t.readingRecord;
   const manager = useRef<ReadingWorkspace | null>(null);
+  const [webUrl, setWebUrl] = useState('');
+  const [openingWeb, setOpeningWeb] = useState(false);
+  async function openWeb(url: string, documentId?: string) {
+    const controller = manager.current;
+    if (!controller || workspace.busy) return;
+    setOpeningWeb(true);
+    try { await controller.openWeb(url, documentId); } finally { setOpeningWeb(false); }
+  }
+  const webDialog = useRef<HTMLDialogElement>(null);
+  function openWebDialog() { setWebUrl(''); webDialog.current?.showModal(); }
   const [workspace, setWorkspace] = useState(emptyWorkspace);
   const [pageRequest, setPageRequest] = useState<{ documentId: string; page: number; request: number } | null>(null);
   const [highlightCard, setHighlightCard] = useState<string | null>(null);
@@ -60,11 +70,19 @@ export default function Home() {
     onChange={event => { void manager.current?.open(Array.from(event.target.files || [])); event.target.value = ''; }} />;
   const folderInput = () => <input data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading}
     onChange={event => { void manager.current?.openFolder(Array.from(event.target.files || [])); event.target.value = ''; }} />;
-  return <main className="simple-reader reading-workspace">
+  return <main className="simple-reader reading-workspace" data-format={reading?.document.format}>
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
+    <dialog className="reading-web-dialog" ref={webDialog} aria-labelledby="reading-web-dialog-title">
+      <form onSubmit={event => { event.preventDefault(); webDialog.current?.close(); void openWeb(webUrl.trim()); }}>
+        <h2 id="reading-web-dialog-title">{text.openWeb}</h2>
+        <label htmlFor="reading-url">{text.webUrl}</label>
+        <input id="reading-url" data-testid="reading-url" type="url" autoFocus required maxLength={4096} placeholder={text.webUrlPlaceholder} value={webUrl} onChange={event => setWebUrl(event.target.value)}/>
+        <div className="reading-web-dialog-actions"><button type="button" onClick={() => webDialog.current?.close()}>{t.actions.cancel}</button><button type="submit" disabled={!webUrl.trim()}>{t.actions.confirm}</button></div>
+      </form>
+    </dialog>
     {workspace.files.length > 0 && <div className="reading-file-bar">
       <div className="reading-tabs" role="tablist" aria-label={text.openFiles}>
         {workspace.files.map((item, index) => <div className={`reading-tab${item.id === workspace.activeId ? ' is-active' : ''}`} key={item.id}>
@@ -83,8 +101,19 @@ export default function Home() {
           <button type="button" className="reading-tab-close" disabled={loading} aria-label={text.closeFileNamed.replace('{name}', item.name)} onClick={() => void manager.current?.close(item.id)}><X size={12}/></button>
         </div>)}
       </div>
-      <label className="upload-button reading-add-files"><FileUp size={14}/>{text.addFiles}{input()}</label>
-      <label className="upload-button reading-add-files">{text.openFolder}{folderInput()}</label>
+    {file?.web && <details key={file.id} className="reading-web-menu" data-testid="reading-web-menu"><summary aria-label={text.webOptions} title={text.webOptions}><MoreHorizontal size={16}/></summary><div className="reading-web-source" data-testid="reading-web-source">
+      <a href={file.web.finalUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{text.webOriginal}</a>
+      <span title={file.web.sourceUrl}>{file.web.sourceUrl}</span>
+      <time dateTime={file.web.fetchedAt}>{text.webSnapshotTime.replace('{time}', new Date(file.web.fetchedAt).toLocaleString())}</time>
+      <button type="button" disabled={loading} onClick={() => void openWeb(file.web!.sourceUrl, file.id)}>{text.refetchWeb}</button>
+      <label>{text.webVersions}<select data-testid="reading-web-versions" disabled={loading} value={file.id} onChange={event => void manager.current?.openWebVersion(event.target.value)}>
+        {file.web.versions.map((version, index, versions) => <option key={version.id} value={version.id}>{text.webVersion.replace('{number}', String(versions.length - index))} · {new Date(version.fetchedAt).toLocaleString()}</option>)}
+      </select></label>
+      {file.web.unchanged && <span role="status">{text.webUnchanged}</span>}
+    </div></details>}
+      <label className="upload-button reading-add-files" title={text.addFiles}><FileUp size={14}/><span className="reading-action-label">{text.addFiles}</span>{input()}</label>
+      <button type="button" className="upload-button reading-add-files" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={14}/><span className="reading-action-label">{text.openWeb}</span></button>
+      <label className="upload-button reading-add-files" title={text.openFolder}><FolderOpen size={14}/><span className="reading-action-label">{text.openFolder}</span>{folderInput()}</label>
     </div>}
     <div className="reader-columns" role={file ? 'tabpanel' : undefined} id={file ? `reading-panel-${file.id}` : undefined} aria-labelledby={file ? `reading-tab-${file.id}` : undefined}>
       <section className="pdf-pane">
@@ -96,7 +125,7 @@ export default function Home() {
             pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
             onTextSelect={(value, paragraph, top) => manager.current?.selection(value, paragraph, top, file.id)}
             markers={cards.map((card, index) => ({ page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null
-          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><label className="empty-upload">{text.chooseFile}{input()}</label><label className="empty-upload">{text.openFolder}{folderInput()}</label></div>}
+          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><div className="reading-empty-actions"><label className="empty-upload">{text.chooseFile}{input()}</label><button type="button" className="empty-upload" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={14}/><span className="reading-action-label">{text.openWeb}</span></button><label className="empty-upload">{text.openFolder}{folderInput()}</label></div></div>}
       </section>
       <aside className="qa-pane">
         <div className="qa-heading"><span>{text.questions}</span></div>
@@ -109,8 +138,8 @@ export default function Home() {
           {reading.status === 'conflict' && <button onClick={() => void manager.current?.reloadRemote()}>{text.reload}</button>}
           {!reading.localBackupAvailable && <p role="alert">{text.cacheUnavailable}</p>}
         </div>}
-        {loading && <div className="loading-line"><LoaderCircle size={15}/>{text.loading}</div>}
-        {!loading && !selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}
+        {loading && !openingWeb && <div className="loading-line"><LoaderCircle size={15}/>{text.loading}</div>}
+        {(!loading || openingWeb) && !selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}
         {selectedText && <><div className="selected-quote">“{selectedText.slice(0,260)}{selectedText.length > 260 ? '…' : ''}”</div><button className="ask-button" disabled={generating || loading || reading?.status === 'conflict'} onClick={() => void manager.current?.generate(text.noReference)}><Sparkles size={15}/>{generating ? text.generating : text.generate}</button></>}
         {cards.map(card => card.closed ? null : <article data-testid="reading-card" data-card-id={card.id} className={`qa-card${highlightCard === card.id ? ' card-opening' : ''}`} id={`question-card-${card.id}`} key={card.id}>
           <div className="qa-card-header"><h2>{card.question}</h2><button className="close-card" aria-label={text.close} disabled={loading} onClick={() => updateCard(card.id, { closed: true }, true)}>×</button></div>

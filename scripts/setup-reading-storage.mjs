@@ -14,7 +14,7 @@ if (dialect === 'pg') {
   try {
     await client.connect();
     await client.query('BEGIN');
-    for (const migration of ['0003_reading_documents', '0004_reading_imports']) await client.query(readFileSync(path.join(root, `libs/database/drizzle/${migration}.sql`), 'utf8'));
+    for (const migration of ['0003_reading_documents', '0004_reading_imports', '0005_reading_web']) await client.query(readFileSync(path.join(root, `libs/database/drizzle/${migration}.sql`), 'utf8'));
     await client.query('COMMIT');
     console.log('Reading storage ready (PostgreSQL). Existing data preserved.');
   } catch (error) {
@@ -28,7 +28,7 @@ if (dialect === 'pg') {
   mkdirSync(path.dirname(file), { recursive: true });
   const sqlite = new Database(file);
   try {
-    sqlite.transaction(() => { for (const migration of ['0003_reading_documents', '0004_reading_imports']) sqlite.exec(readFileSync(path.join(root, `libs/database/drizzle-sqlite/${migration}.sql`), 'utf8')); })();
+    sqlite.transaction(() => { for (const migration of ['0003_reading_documents', '0004_reading_imports', '0005_reading_web']) sqlite.exec(readFileSync(path.join(root, `libs/database/drizzle-sqlite/${migration}.sql`), 'utf8')); })();
     console.log('Reading storage ready (SQLite). Existing data preserved.');
   } finally { sqlite.close(); }
 } else {

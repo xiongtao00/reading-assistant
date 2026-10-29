@@ -1,0 +1,104 @@
+import { Readability } from '@mozilla/readability';
+import { parseHTML } from 'linkedom';
+import { createHash } from 'node:crypto';
+import { validateReadableContent, type ReadingBlock, type ReadableContent } from './content';
+import { ReadingWebError, normalizeWebUrl } from './web-network.server';
+import { readingConfig } from '../../config/reading';
+const clean = (value: string) => value.replace(/\s+/g, ' ').trim();
+export type WebImageCandidate = { path: string; url: string; inline?: { bytes: Uint8Array; contentType: string } };
+export function extractWebArticle(html: string, finalUrl: string): { content: ReadableContent; images: WebImageCandidate[] } {
+  let elementCount = 0;
+  for (const _ of html.matchAll(/<[a-zA-Z][^>]*>/g)) if (++elementCount > 60000) throw new ReadingWebError('web_too_large');
+  const { document } = parseHTML(html);
+  if (document.querySelectorAll('*').length > 60000) throw new ReadingWebError('web_too_large');
+  const base = document.querySelector('base[href]')?.getAttribute('href');
+  let baseUrl = finalUrl;
+  try { if (base) baseUrl = normalizeWebUrl(new URL(base, finalUrl).href); } catch { /* Ignore unsafe base URLs. */ }
+  Object.defineProperty(document, 'documentURI', { value: finalUrl });
+  Object.defineProperty(document, 'baseURI', { value: baseUrl });
+  // Preserve TeX before removing scripts, SVG renderings and hidden accessibility copies.
+  for (const node of document.querySelectorAll('math-renderer, .katex, script[type^="math/tex"], math, mjx-container')) {
+    if (!node.parentNode || node.closest('[data-reading-math]')) continue;
+    const annotation = node.querySelector('annotation[encoding="application/x-tex"]');
+    const tex = node.getAttribute('data-math') || node.getAttribute('data-latex') || annotation?.textContent ||
+      (node.tagName === 'SCRIPT' ? node.textContent : null) ||
+      node.querySelector('[data-latex]')?.getAttribute('data-latex') ||
+      node.querySelector('img[alt]')?.getAttribute('alt') ||
+      (node.tagName === 'MATH-RENDERER' ? node.textContent : null);
+    if (!tex?.trim() || tex.length > 16000) continue;
+    const display = tex.trim().startsWith('$$') || tex.trim().startsWith('\\[') || node.classList.contains('js-display-math') || node.getAttribute('display') === 'block' || node.getAttribute('data-type') === 'display' ||
+      node.getAttribute('data-inline') === 'false' || node.getAttribute('type')?.includes('mode=display') || node.parentElement?.classList.contains('katex-display');
+    const replacement = document.createElement('span');
+    replacement.setAttribute('data-reading-math', 'true');
+    const source = tex.trim().replace(/^(?:\$\$([\s\S]*)\$\$|\$([\s\S]*)\$|\\\(([\s\S]*)\\\)|\\\[([\s\S]*)\\\])$/, (_, a, b, c, d) => a ?? b ?? c ?? d);
+    replacement.textContent = display ? ` $$${source}$$ ` : ` $${source}$ `;
+    node.replaceWith(replacement);
+  }
+  // Convert common lazy image attributes before Readability removes them. No DOM networking or scripts.
+  for (const img of document.querySelectorAll('img')) {
+    const lazySource = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-lazy-src');
+    const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset') || img.closest('picture')?.querySelector('source[srcset]')?.getAttribute('srcset');
+    const candidate = lazySource || srcset?.split(',')[0]?.trim().split(/\s+/)[0] || img.getAttribute('src');
+    if (candidate) { try { img.setAttribute('src', candidate.startsWith('data:image/') ? candidate : normalizeWebUrl(new URL(candidate, baseUrl).href)); } catch { img.removeAttribute('src'); } }
+    else img.removeAttribute('src');
+    img.removeAttribute('srcset');
+  }
+  for (const node of document.querySelectorAll('script,style,iframe,object,embed,form,nav,aside,footer,[hidden],[aria-hidden="true"],.advertisement,.ads,[role="navigation"]')) node.remove();
+  const article = new Readability(document as unknown as Document, { charThreshold: 80, maxElemsToParse: 60000, keepClasses: false }).parse();
+  if (!article?.content || clean(article.textContent || '').length < 40) throw new ReadingWebError('no_article');
+  const root = parseHTML(`<html><body>${article.content}</body></html>`).document.body;
+  const blocks: ReadingBlock[] = [], imageMap = new Map<string, WebImageCandidate>();
+  function image(element: Element) {
+    let url: string, inline: WebImageCandidate['inline'];
+    const source = element.getAttribute('src');
+    if (!source) return undefined;
+    if (source.startsWith('data:')) {
+      if (source.length > Math.ceil(readingConfig.web.maxImageBytes * 4 / 3) + 128) return undefined;
+      const match = /^data:(image\/(?:png|jpeg|gif|webp|avif|svg\+xml));base64,([a-zA-Z0-9+/]+={0,2})$/.exec(source);
+      if (!match) return undefined;
+      const bytes = Buffer.from(match[2], 'base64');
+      if (!bytes.length || bytes.length > readingConfig.web.maxImageBytes) return undefined;
+      url = source; inline = { bytes, contentType: match[1] };
+    } else try { url = normalizeWebUrl(new URL(source, baseUrl).href); } catch { return undefined; }
+    const path = createHash('sha256').update(url).digest('hex');
+    if (!imageMap.has(path) && imageMap.size < readingConfig.web.maxImages) imageMap.set(path, { path, url, ...(inline ? { inline } : {}) });
+    return { src: `reading-asset:${path}`, alt: element.getAttribute('alt') || '' };
+  }
+  const visibleText = (node: Node): string => {
+    if (node.nodeType === 3) return node.textContent || '';
+    const element = node as Element;
+    if (['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH'].includes(element.tagName)) return '';
+    if (element.tagName === 'BR') return '\n';
+    if (element.tagName === 'IMG') return '';
+    return [...node.childNodes].map(visibleText).join('');
+  };
+  let tableIndex = 0;
+  function table(element: Element) {
+    const id = `web-table-${++tableIndex}`;
+    for (const row of [...element.querySelectorAll('tr')].filter(row => row.closest('table') === element)) {
+      const cells = [...row.children].filter(cell => ['TD','TH'].includes(cell.tagName)).map(cell => ({
+        text: clean(visibleText(cell)), header: cell.tagName === 'TH',
+        colSpan: Math.min(1000, Math.max(1, Number.parseInt(cell.getAttribute('colspan') || '1') || 1)),
+        rowSpan: Math.min(1000, Math.max(1, Number.parseInt(cell.getAttribute('rowspan') || '1') || 1)),
+        images: [...cell.querySelectorAll('img')].map(image).filter((value): value is NonNullable<typeof value> => !!value),
+      }));
+      if (cells.length) blocks.push({ id: '', text: cells.map(cell => cell.text).join('\t'), kind: 'paragraph', table: { id, cells } });
+    }
+  }
+  function walk(node: Node) {
+    if (node.nodeType === 3) { const text = clean(node.textContent || ''); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
+    const element = node as Element, tag = element.tagName;
+    if (['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH','NOSCRIPT'].includes(tag)) return;
+    if (tag === 'TABLE') { table(element); return; }
+    if (tag === 'IMG') { const picture = image(element); if (picture) blocks.push({ id: '', kind: 'image', text: '', image: picture }); return; }
+    if (/^H[1-6]$/.test(tag) || ['P','PRE','LI','BLOCKQUOTE','FIGCAPTION'].includes(tag)) {
+      let pending = '';
+      const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(/^H/.test(tag) ? { level: Number(tag[1]) } : {}) }); pending = ''; };
+      const inline = (child: Node) => { if ((child as Element).tagName === 'IMG') { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else for (const item of child.childNodes) inline(item); };
+      for (const child of element.childNodes) inline(child); flush();
+    } else for (const child of element.childNodes) walk(child);
+  }
+  for (const node of root.childNodes) walk(node);
+  const title = clean(article.title || new URL(finalUrl).hostname);
+  return { content: validateReadableContent({ title, blocks }), images: [...imageMap.values()] };
+}

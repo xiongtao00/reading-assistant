@@ -2,6 +2,25 @@ import type { Locale } from './types'
 
 export const en: Locale = {
   readingRecord: {
+    webUrl: "Web address",
+    webUrlPlaceholder: "https://example.com/article",
+    openWeb: "Open web page",
+    webOptions: "Web page options",
+    webOriginal: "View original",
+    webSnapshotTime: "Snapshot: {time}",
+    refetchWeb: "Fetch again",
+    webVersions: "Versions",
+    webVersion: "Version {number}",
+    webUnchanged: "Content unchanged; using the saved snapshot.",
+    invalidUrl: "Enter a valid public HTTP or HTTPS address without credentials.",
+    blockedUrl: "This address is not a public website. Local and private network addresses are blocked.",
+    webFetchFailed: "Could not fetch this page. It may be unavailable or require login. Your current reading is preserved.",
+    webTimeout: "The website took too long to respond. Please try again.",
+    webTooLarge: "The page or its images exceed the reading import limit.",
+    webUnsupported: "This address did not return a supported HTML page.",
+    webNoArticle: "No readable article was found. This page may require JavaScript, login, or a subscription.",
+    webBusy: "Another page is being imported. Please try again shortly.",
+
     openFolder: "Open Markdown folder",
     folderNoMarkdown: "No Markdown files were found in this folder.",
     folderTooLarge: "The images in this folder exceed 100 MB. Choose a smaller folder.",
@@ -11,6 +30,9 @@ export const en: Locale = {
 
     paragraph: "Paragraph {page}",
     sourceParagraph: "Source: paragraph {page}",
+    zoom: "Zoom",
+    expandSection: "Expand {title}",
+    collapseSection: "Collapse {title}",
     contents: "Contents",
     decreaseFont: "Decrease text size",
     increaseFont: "Increase text size",

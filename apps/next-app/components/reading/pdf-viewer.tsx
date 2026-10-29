@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ReaderOutline, type ReaderOutlineItem } from "./reader-outline";
+import { readPdfOutline } from "./pdf-outline";
 import { useTranslation } from "@/hooks/use-translation";
 import { zoomPdfAtPoint, type PdfZoomPoint } from "./pdf-zoom";
 import { attachPdfZoomGestures } from "./pdf-gestures";
@@ -7,6 +9,7 @@ import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
 export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
+  const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markerClickRef = useRef(onMarkerClick); markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
@@ -72,6 +75,8 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
       }
       renderer.current = attachPdfPageRendering(root, entries, scaleRef.current);
       setPageCount(pdf.numPages); setRenderVersion(value => value + 1);
+      // Bookmarks are optional; page painting must not wait on their destinations.
+      void readPdfOutline(pdf, () => cancelled).then(items => { if (!cancelled) setOutline(items); }).catch(() => {});
     })().catch(error => { if (!cancelled) console.error("PDF viewer failed", error); });
     return () => {
       cancelled = true;
@@ -116,5 +121,5 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
     pages.current.forEach(page => observer.observe(page));
     return () => observer.disconnect();
   }, [renderVersion, onPageChange]);
-  return <div className="pdf-viewer-shell"><div className="pdf-zoom-controls"><button onClick={() => setScale((value) => Math.max(.75, value - .25))}>−</button><span>{Math.round(scale * 80)}%</span><button onClick={() => setScale((value) => Math.min(2.5, value + .25))}>＋</button></div><div className="pdf-canvas-viewer" ref={host} style={{ "--pdf-page-zoom": scale / 1.25 } as CSSProperties} aria-label={t.readingRecord.viewerLabel.replace("{count}", String(pageCount))} onMouseDown={(event) => { if (!(event.target as HTMLElement).closest(".pdf-text-layer")) { host.current?.querySelectorAll(".pdf-selection-overlay").forEach((node) => node.remove()); window.getSelection()?.removeAllRanges(); } }} /></div>;
+  return <div className="pdf-viewer-shell reader-with-outline"><ReaderOutline items={outline} current={currentPage} navigate={page => { scrollToPage(page); onPageChange(page); }}/><div className="reader-content-pane"><div className="pdf-zoom-controls" role="group" aria-label={t.readingRecord.zoom}><button type="button" aria-label={t.readingRecord.decreaseFont} disabled={scale <= .75} onClick={() => setScale((value) => Math.max(.75, value - .25))}>−</button><span>{Math.round(scale * 80)}%</span><button type="button" aria-label={t.readingRecord.increaseFont} disabled={scale >= 2.5} onClick={() => setScale((value) => Math.min(2.5, value + .25))}>＋</button></div><div className="pdf-canvas-viewer" ref={host} style={{ "--pdf-page-zoom": scale / 1.25 } as CSSProperties} aria-label={t.readingRecord.viewerLabel.replace("{count}", String(pageCount))} onMouseDown={(event) => { if (!(event.target as HTMLElement).closest(".pdf-text-layer")) { host.current?.querySelectorAll(".pdf-selection-overlay").forEach((node) => node.remove()); window.getSelection()?.removeAllRanges(); } }} /></div></div>;
 }

@@ -10,7 +10,7 @@ import { readingConfig, type ReadingFormat } from '../../config/reading';
 type HtmlNode = ReturnType<typeof parseDocument>['children'][number];
 export { ReadingParseError } from './content';
 export type { ReadingBlock, ReadableContent } from './content';
-export type TextFormat = Exclude<ReadingFormat, 'pdf'>;
+export type TextFormat = Exclude<ReadingFormat, 'pdf' | 'web'>;
 const localName = (name: string) => name.split(':').at(-1)!.toLowerCase();
 const isTag = (node: HtmlNode): node is HtmlNode & { name: string; attribs: Record<string, string>; children: HtmlNode[] } => 'name' in node && 'attribs' in node;
 const elements = (nodes: HtmlNode[], tag: string) => DomUtils.findAll(node => localName(node.name) === tag, nodes);

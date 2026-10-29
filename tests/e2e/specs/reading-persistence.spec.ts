@@ -389,7 +389,7 @@ test('background question generation returns to its original file and never revi
 });
 
 test('file tabs support keyboard navigation and remain scrollable on a narrow screen', async ({ page }) => {
-  const names = ['第一份很长文件名的阅读材料.pdf', '第二份很长文件名的阅读材料.pdf', '第三份很长文件名的阅读材料.pdf'];
+  const names = Array.from({ length: 6 }, (_, index) => `第${index + 1}份很长文件名的阅读材料.pdf`);
   await page.goto('/zh-CN'); await openMultiple(page, names.map(name => ({ name, buffer: uniquePdf() })));
   await page.getByRole('tab', { name: names[2], exact: true }).focus(); await page.keyboard.press('ArrowLeft');
   await expect(page.getByRole('tab', { name: names[1], exact: true })).toHaveAttribute('aria-selected', 'true');

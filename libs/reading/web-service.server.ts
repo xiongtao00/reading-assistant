@@ -1,0 +1,115 @@
+import { createHash } from 'node:crypto';
+import { and, desc, eq } from 'drizzle-orm';
+import { parseHTML } from 'linkedom';
+import { db, readingDocument, readingWebPage, readingWebImage } from '@libs/database';
+import { readingConfig } from '../../config/reading';
+import { getReadingDocument, openReadingDocument } from './documents';
+import { getReadingImport, saveReadingImport } from './imports';
+import { extractWebArticle } from './web-parser.server';
+import { fetchPublicUrl, normalizeWebUrl, ReadingWebError, type PublicResponse } from './web-network.server';
+import type { ReadingAsset } from './images';
+import type { ReadingImportSnapshot } from './import-model';
+const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
+export async function listWebVersions(ownerId: string, documentId: string) {
+  const [page] = await db.select({ url: readingWebPage.url }).from(readingWebPage)
+    .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
+    .where(and(eq(readingWebPage.documentId, documentId), eq(readingDocument.ownerId, ownerId))).limit(1);
+  if (!page) return [];
+  return db.select({ id: readingDocument.id, title: readingDocument.title, fetchedAt: readingWebPage.fetchedAt }).from(readingWebPage)
+    .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
+    .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebPage.url, page.url))).orderBy(desc(readingWebPage.fetchedAt)).limit(100);
+}
+export async function getWebImage(ownerId: string, documentId: string, path: string) {
+  const [image] = await db.select({ mediaType: readingWebImage.mediaType, data: readingWebImage.data }).from(readingWebImage)
+    .innerJoin(readingDocument, eq(readingWebImage.documentId, readingDocument.id))
+    .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebImage.documentId, documentId), eq(readingWebImage.id, `${documentId}:${path}`))).limit(1);
+  return image ? { bytes: Buffer.from(image.data, 'base64'), type: image.mediaType } : null;
+}
+function decodeHtml(response: PublicResponse) {
+  if (!/^(text\/html|application\/xhtml\+xml)(;|$)/i.test(response.contentType)) throw new ReadingWebError('unsupported_web');
+  const head = Buffer.from(response.bytes.subarray(0, 2048)).toString('latin1');
+  const encoding = /charset\s*=\s*["']?([\w-]+)/i.exec(response.contentType)?.[1] || /charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] || 'utf-8';
+  try { return new TextDecoder(encoding).decode(response.bytes); } catch { throw new ReadingWebError('unsupported_web'); }
+}
+function imageAsset(response: PublicResponse): ReadingAsset | null {
+  const bytes = response.bytes, start = Buffer.from(bytes.subarray(0, 32));
+  let type: string | undefined;
+  if (start.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) type = 'image/png';
+  else if (start[0] === 255 && start[1] === 216 && start[2] === 255) type = 'image/jpeg';
+  else if (/^GIF8[79]a/.test(start.toString('ascii'))) type = 'image/gif';
+  else if (start.toString('ascii',0,4) === 'RIFF' && start.toString('ascii',8,12) === 'WEBP') type = 'image/webp';
+  else if (start.toString('ascii',4,8) === 'ftyp' && /avif|avis/.test(start.toString('ascii',8,32))) type = 'image/avif';
+  else if (response.contentType.split(';')[0].trim() === 'image/svg+xml') {
+    const text = new TextDecoder().decode(bytes);
+    if (/<!DOCTYPE|<!ENTITY/i.test(text)) return null;
+    const root = parseHTML(text).document.querySelector('svg');
+    if (!root) return null;
+    for (const node of root.querySelectorAll('script,foreignObject,style,iframe,object,embed,link,animate,animateMotion,animateTransform,set')) node.remove();
+    for (const node of [root, ...root.querySelectorAll('*')]) for (const attribute of [...node.attributes]) {
+      if (/^on/i.test(attribute.name) || attribute.name === 'style' || (/href$/i.test(attribute.name) && !attribute.value.startsWith('#')) || (/url\(/i.test(attribute.value) && !/^url\(\s*['"]?#/.test(attribute.value))) node.removeAttribute(attribute.name);
+    }
+    return { bytes: new TextEncoder().encode(root.outerHTML), type: 'image/svg+xml' };
+  }
+  return type ? { bytes, type } : null;
+}
+const inFlight = new Set<string>();
+export async function importWebPage(ownerId: string, input: { url?: string; documentId?: string }, fetcher = fetchPublicUrl) {
+  if (inFlight.has(ownerId) || inFlight.size >= 4) throw new ReadingWebError('web_busy');
+  inFlight.add(ownerId);
+  try {
+    let previous: ReadingImportSnapshot | null = null;
+    if (input.documentId) {
+      previous = await getReadingImport(ownerId, input.documentId);
+      if (!previous || previous.source.kind !== 'web') throw new ReadingWebError('not_found');
+    }
+    const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : input.url || '');
+    if (!previous) {
+      // Opening an already imported URL uses its latest stored version. Only explicit refetch contacts the site.
+      const [latest] = await db.select({ id: readingDocument.id }).from(readingWebPage)
+        .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
+        .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebPage.url, url))).orderBy(desc(readingWebPage.checkedAt)).limit(1);
+      if (latest) {
+        const document = await getReadingDocument(ownerId, latest.id), snapshot = await getReadingImport(ownerId, latest.id);
+        if (document && snapshot) return { document, snapshot, versions: await listWebVersions(ownerId, latest.id), cached: true, unchanged: undefined };
+      }
+    }
+    const signal = AbortSignal.timeout(readingConfig.web.totalTimeoutMs);
+    const response = await fetcher(url, { maxBytes: readingConfig.web.maxHtmlBytes, signal });
+    const { content, images } = extractWebArticle(decodeHtml(response), response.url);
+    const assets: Record<string, ReadingAsset> = {}; let total = 0;
+    // Commit in document order so the size budget never picks different images merely because
+    // one host responded faster. Keep only one bounded batch of uncommitted image bytes.
+    for (let start = 0; start < images.length; start += 4) {
+      const batch = images.slice(start, start + 4);
+      const results = await Promise.all(batch.map(async image => {
+        let asset: ReadingAsset | null = null;
+        for (let attempt = 0; attempt < 2 && !signal.aborted && !asset; attempt++) {
+          try {
+            asset = imageAsset(image.inline ? { ...image.inline, url: response.url } : await fetcher(image.url, { maxBytes: readingConfig.web.maxImageBytes, timeoutMs: readingConfig.web.imageTimeoutMs, signal }));
+            break; // Unsupported image formats do not benefit from a retry.
+          } catch (error) {
+            // Retry transient failures once, within the shared import deadline.
+            if (!(error instanceof ReadingWebError) || !['fetch_timeout', 'fetch_failed'].includes(error.code)) break;
+          }
+        }
+        if (!asset && previous?.resources.some(resource => resource.path === image.path)) asset = await getWebImage(ownerId, previous.documentId, image.path);
+        return asset;
+      }));
+      results.forEach((asset, index) => {
+        if (asset && total + asset.bytes.byteLength <= readingConfig.web.maxImageTotalBytes) { total += asset.bytes.byteLength; assets[batch[index].path] = asset; }
+      });
+    }
+    content.assets = assets;
+    // Ignore fetch time and source markup noise. Text, final URL and actual images define a version.
+    const resources = Object.entries(assets).sort(([a],[b]) => a.localeCompare(b)).map(([path, asset]) => ({ path, fingerprint: hash(asset.bytes) }));
+    const fingerprint = hash(JSON.stringify({ url, finalUrl: response.url, title: content.title, blocks: content.blocks, resources }));
+    const document = await openReadingDocument(ownerId, fingerprint, content.title, 'web');
+    const snapshot = await saveReadingImport(ownerId, document.id, { kind: 'web', url, finalUrl: response.url, fetchedAt: new Date().toISOString(), fingerprint, ...(previous ? { previousDocumentId: previous.documentId } : {}) }, content);
+    for (const resource of snapshot.resources) {
+      const asset = assets[resource.path];
+      if (asset && hash(asset.bytes) === resource.fingerprint) await db.insert(readingWebImage).values({ id: `${document.id}:${resource.path}`, documentId: document.id, path: resource.path, mediaType: asset.type, data: Buffer.from(asset.bytes).toString('base64') }).onConflictDoNothing({ target: readingWebImage.id });
+    }
+    await db.insert(readingWebPage).values({ documentId: document.id, url, fetchedAt: snapshot.source.kind === 'web' ? snapshot.source.fetchedAt : snapshot.createdAt, checkedAt: new Date().toISOString() }).onConflictDoUpdate({ target: readingWebPage.documentId, set: { checkedAt: new Date().toISOString() } });
+    return { document: (await getReadingDocument(ownerId, document.id))!, snapshot, versions: await listWebVersions(ownerId, document.id), unchanged: previous?.documentId === document.id };
+  } finally { inFlight.delete(ownerId); }
+}

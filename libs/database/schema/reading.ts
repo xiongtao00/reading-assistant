@@ -8,3 +8,6 @@ export const readingBook = impl.readingBook; export const readingCard = impl.rea
 export const readingDocument = impl.readingDocument;
 
 export const readingImportSnapshot = impl.readingImportSnapshot;
+
+export const readingWebPage = impl.readingWebPage;
+export const readingWebImage = impl.readingWebImage;

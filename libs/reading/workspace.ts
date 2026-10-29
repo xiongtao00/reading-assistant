@@ -1,4 +1,4 @@
-import { referenceFor, type ReadingImportSnapshot } from './import-model';
+import { referenceFor, type ReadingImportSnapshot, type ReadingWebVersion } from './import-model';
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
@@ -8,9 +8,9 @@ import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed';
+type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy';
 export type ReadingFileView = {
-  id: string; name: string; url: string; content?: ReadableContent; reading: ReadingView; scope: Scope;
+  id: string; name: string; url: string; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
 };
 export type WorkspaceView = { files: ReadingFileView[]; activeId: string | null; busy: boolean; error: WorkspaceError | null; restoreFailed: boolean };
@@ -60,13 +60,89 @@ export class ReadingWorkspace {
     this.files.set(document.id, managed);
     return managed;
   }
+  private async webContent(document: ReadingDocument, snapshot: ReadingImportSnapshot, cached: CachedReadingResource[] = []) {
+    if (snapshot.documentId !== document.id || snapshot.snapshotId !== document.import?.snapshotId || snapshot.source.kind !== 'web' || snapshot.modelVersion !== 1) throw new Error('Invalid web snapshot');
+    const assets: NonNullable<ReadableContent['assets']> = {};
+    const available = new Map(cached.map(item => [item.path, item]));
+    await Promise.all(snapshot.resources.map(async resource => {
+      try {
+        const stored = available.get(resource.path);
+        if (stored) assets[resource.path] = { bytes: new Uint8Array(await stored.blob.arrayBuffer()), type: resource.mediaType };
+        else {
+          const response = await fetch(`/api/reading/documents/${document.id}/images/${resource.path}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+          if (response.ok) assets[resource.path] = { bytes: new Uint8Array(await response.arrayBuffer()), type: resource.mediaType };
+        }
+      } catch { /* Retain readable text and use the existing image failure placeholder. */ }
+    }));
+    return { ...structuredClone(snapshot.content), assets };
+  }
+  private setWeb(file: ManagedFile, snapshot: ReadingImportSnapshot, versions: ReadingWebVersion[], unchanged?: boolean) {
+    if (snapshot.source.kind === 'web') file.view.web = { sourceUrl: snapshot.source.url, finalUrl: snapshot.source.finalUrl, fetchedAt: snapshot.source.fetchedAt, versions, unchanged };
+  }
+  async openWeb(url: string, refetchId?: string) {
+    if (this.busy || this.disposed) return;
+    const token = ++this.operation;
+    this.busy = true; this.error = null; this.emit();
+    try {
+      // Keep any old version intact and saved before fetching a potential new one.
+      if (refetchId) {
+        const previous = this.files.get(refetchId);
+        await previous?.session.flush();
+        if (previous?.session.dirty) { this.error = 'closeFailed'; return; }
+      }
+      const response = await fetch('/api/reading/web', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(refetchId ? { documentId: refetchId } : { url }), signal: AbortSignal.timeout(45000) });
+      const data = await response.json();
+      if (!this.current(token)) return;
+      if (!response.ok) {
+        const errors: Record<string, WorkspaceError> = { invalid_url: 'invalidUrl', blocked_url: 'blockedUrl', fetch_failed: 'webFetchFailed', fetch_timeout: 'webTimeout', web_too_large: 'webTooLarge', unsupported_web: 'webUnsupported', no_article: 'webNoArticle', web_busy: 'webBusy', no_text: 'webNoArticle', text_too_large: 'textTooLarge' };
+        this.error = errors[data.code] || 'openFailed'; return;
+      }
+      await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], data.unchanged, token);
+    } catch { if (this.current(token)) this.error = 'webFetchFailed'; }
+    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+  }
+  private async showWeb(document: ReadingDocument, snapshot: ReadingImportSnapshot, scope: Scope, versions: ReadingWebVersion[], unchanged: boolean | undefined, token: number) {
+    const existing = this.files.get(document.id);
+    if (existing) {
+      this.setWeb(existing, snapshot, versions, unchanged); this.activeId = document.id;
+      try { this.persist(); } catch { existing.view.cacheWarning = true; }
+      return;
+    }
+    const content = await this.webContent(document, snapshot);
+    if (!this.current(token)) return;
+    const file = new File([document.id], document.title, { type: 'application/x-reading-web' });
+    let cacheId: string | null = null;
+    const resources = Object.entries(content.assets).map(([path, asset]) => ({ path, type: asset.type, blob: new Blob([new Uint8Array(asset.bytes)], { type: asset.type }) }));
+    try { cacheId = await cacheReadingFile(file, document.id, { resources }); } catch { /* The server snapshot still remains available. */ }
+    if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
+    const managed = this.add(document, file, scope, cacheId, false, content);
+    this.setWeb(managed, snapshot, versions, unchanged);
+    for (const other of this.files.values()) if (other.view.web?.sourceUrl === managed.view.web?.sourceUrl && other.view.web) other.view.web.versions = versions;
+    if (cacheId) this.cachedOrder.push(cacheId);
+    this.activeId = document.id;
+    try { this.persist(); } catch { managed.view.cacheWarning = true; }
+  }
+  async openWebVersion(id: string) {
+    if (this.busy || this.disposed) return;
+    if (this.files.has(id)) { this.select(id); return; }
+    const token = ++this.operation;
+    this.busy = true; this.error = null; this.emit();
+    try {
+      const response = await fetch(`/api/reading/documents/${id}?snapshot=1`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('Version unavailable');
+      const data = await response.json();
+      if (!this.current(token)) return;
+      await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], undefined, token);
+    } catch { if (this.current(token)) this.error = 'restoreFailed'; }
+    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+  }
   private async readContent(file: File, document: ReadingDocument, resources: CachedReadingResource[] = [], path = file.name, snapshot?: ReadingImportSnapshot | null) {
     if (document.import && (!snapshot || snapshot.snapshotId !== document.import.snapshotId || snapshot.documentId !== document.id || snapshot.modelVersion !== 1)) throw new Error('Import snapshot unavailable');
     const { parseReadableDocument } = await import('./text-parser');
     let content: ReadableContent;
     if (snapshot && document.format !== 'epub' && document.format !== 'docx') content = structuredClone(snapshot.content);
     else {
-      try { content = parseReadableDocument(new Uint8Array(await file.arrayBuffer()), document.format as Exclude<ReadingDocument['format'], 'pdf'>, file.name.replace(/\.[^.]+$/, '')); }
+      try { content = parseReadableDocument(new Uint8Array(await file.arrayBuffer()), document.format as Exclude<ReadingDocument['format'], 'pdf' | 'web'>, file.name.replace(/\.[^.]+$/, '')); }
       catch (error) { if (!snapshot) throw error; content = structuredClone(snapshot.content); }
     }
     if (document.format === 'markdown') {
@@ -104,7 +180,7 @@ export class ReadingWorkspace {
             if (this.current(token)) this.error = errors[code] || 'openFailed';
             continue;
           }
-          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
           const existing = this.files.get(data.document.id);
@@ -156,19 +232,20 @@ export class ReadingWorkspace {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); continue;
           }
-          const response = await fetch(`/api/reading/documents/${file.documentId}${readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          const response = await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
           if (!this.current(token)) return;
           if (response.status === 404) {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); this.error = 'restoreFailed'; continue;
           }
           if (!response.ok) throw new Error('Restore failed');
-          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };
           if (!this.current(token)) return;
           const restoredFile = new File([file.blob], file.name, { type: file.type });
-          const content = data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path, data.snapshot);
+          const content = data.document.format === 'web' && data.snapshot ? await this.webContent(data.document, data.snapshot, file.resources) : data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path, data.snapshot);
           if (!this.current(token)) return;
-          this.add(data.document, restoredFile, data.scope, id, true, content);
+          const managed = this.add(data.document, restoredFile, data.scope, id, true, content);
+          if (data.document.format === 'web' && data.snapshot) this.setWeb(managed, data.snapshot, data.versions || []);
           this.emit();
         } catch { if (this.current(token)) { this.error = 'restoreFailed'; this.restoreFailed = true; } }
       }

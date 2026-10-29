@@ -1,4 +1,4 @@
-/** Server-side persistence for immutable normalized imports. No image bytes enter the database. */
+/** Server-side persistence for immutable normalized imports. Normalized snapshots store resource descriptors, never image bytes. */
 import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot } from '@libs/database';

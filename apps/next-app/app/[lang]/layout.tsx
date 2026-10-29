@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from 'geist/font/sans';
 
+import "katex/dist/katex.min.css";
 import "../globals.css";
 import { i18n } from '../i18n-config';
 import { use } from 'react';

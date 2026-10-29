@@ -1,5 +1,5 @@
 import { InferSelectModel, InferInsertModel } from "drizzle-orm";
-import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
 import { user } from "./user";
 export const readingBook = sqliteTable("reading_book", { id: text("id").primaryKey(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }), title: text("title").notNull(), format: text("format").notNull(), paragraphs: text("paragraphs", { mode: "json" }).notNull(), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()) });
 export const readingCard = sqliteTable("reading_card", { id: text("id").primaryKey(), userId: text("user_id").references(() => user.id, { onDelete: "cascade" }), bookId: text("book_id").notNull(), question: text("question").notNull(), answer: text("answer").notNull(), evaluation: text("evaluation", { mode: "json" }).notNull(), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()) });
@@ -20,4 +20,13 @@ export const readingImportSnapshot = sqliteTable("reading_import_snapshot", {
   parserId: text("parser_id").notNull(), parserVersion: text("parser_version").notNull(),
   modelVersion: integer("model_version").notNull(), payload: text("payload", { mode: "json" }).notNull(),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+});
+
+export const readingWebPage = sqliteTable("reading_web_page", {
+  documentId: text("document_id").primaryKey().references(() => readingDocument.id, { onDelete: "cascade" }),
+  url: text("url").notNull(), fetchedAt: text("fetched_at").notNull(), checkedAt: text("checked_at").notNull(),
+}, table => [index("reading_web_page_url_idx").on(table.url)]);
+export const readingWebImage = sqliteTable("reading_web_image", {
+  id: text("id").primaryKey(), documentId: text("document_id").notNull().references(() => readingDocument.id, { onDelete: "cascade" }),
+  path: text("path").notNull(), mediaType: text("media_type").notNull(), data: text("data").notNull(),
 });

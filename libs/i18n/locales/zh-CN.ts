@@ -2,6 +2,25 @@ import type { Locale } from './types'
 
 export const zhCN: Locale = {
   readingRecord: {
+    webUrl: "网页地址",
+    webUrlPlaceholder: "https://example.com/article",
+    openWeb: "打开网页",
+    webOptions: "网页选项",
+    webOriginal: "查看原网页",
+    webSnapshotTime: "快照：{time}",
+    refetchWeb: "重新抓取",
+    webVersions: "历史版本",
+    webVersion: "第 {number} 版",
+    webUnchanged: "内容未变化，继续使用已保存快照。",
+    invalidUrl: "请输入有效的公开 HTTP 或 HTTPS 网址，不能包含账号密码。",
+    blockedUrl: "该地址不是公开网站，不支持本机或内网地址。",
+    webFetchFailed: "网页抓取失败，网站可能暂不可用或需要登录。当前阅读内容已保留。",
+    webTimeout: "网站响应超时，请稍后重试。",
+    webTooLarge: "网页或图片超过阅读导入大小限制。",
+    webUnsupported: "该网址没有返回支持的 HTML 网页。",
+    webNoArticle: "未提取到可阅读的文章，页面可能需要 JavaScript、登录或订阅。",
+    webBusy: "正在导入其他网页，请稍后重试。",
+
     openFolder: "打开 Markdown 文件夹",
     folderNoMarkdown: "所选文件夹中没有 Markdown 文件。",
     folderTooLarge: "文件夹中的图片总计超过 100MB，请选择较小的文件夹。",
@@ -11,6 +30,9 @@ export const zhCN: Locale = {
 
     paragraph: "第 {page} 段",
     sourceParagraph: "原文第 {page} 段",
+    zoom: "缩放",
+    expandSection: "展开 {title}",
+    collapseSection: "收起 {title}",
     contents: "目录",
     decreaseFont: "缩小文字",
     increaseFont: "放大文字",

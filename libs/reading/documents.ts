@@ -8,7 +8,7 @@ import { emptyReadingState, readingStateSchema, type ReadingDocument, type Readi
 
 export const fileFingerprint = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export const documentId = (ownerId: string, fingerprint: string, format?: ReadingFormat) =>
-  createHash('sha256').update(`${ownerId}\0${format === 'markdown' || format === 'txt' || format === 'docx' ? `${format}\0` : ''}${fingerprint}`).digest('hex');
+  createHash('sha256').update(`${ownerId}\0${format === 'markdown' || format === 'txt' || format === 'docx' || format === 'web' ? `${format}\0` : ''}${fingerprint}`).digest('hex');
 const owned = (ownerId: string, id: string) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
   return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state: readingStateSchema.parse(row.state) };

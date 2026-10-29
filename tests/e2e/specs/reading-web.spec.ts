@@ -90,7 +90,9 @@ for (const selection of ['body', 'table']) {
     await page.reload(); await expect(card.locator('textarea')).toHaveValue('旧版本的回答必须保留');
     await image.scrollIntoViewIfNeeded(); await expect.poll(() => image.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     expect((await stats(page.request, articleKey)).count).toBe(beforeHistory.count);
-    const reopened = await open(page, url); expect(reopened.document.id).toBe(second.document.id);
+    await page.getByRole('button', { name: '打开网页', exact: true }).click();
+    await page.getByTestId('reading-url').fill(url); await page.getByTestId('reading-url').press('Enter');
+    await expect(status(page)).toHaveAttribute('data-document-id', second.document.id);
     expect((await stats(page.request, articleKey)).count).toBe(beforeHistory.count);
     const failed = page.waitForResponse(response => response.url().endsWith('/api/reading/web'));
     await page.getByRole('tab', { selected: true }).locator('..').getByTestId('reading-tab-refresh').click(); expect((await failed).status()).toBe(422);

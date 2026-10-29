@@ -52,7 +52,7 @@ for (const paragraph of [2, 6]) {
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
       element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     });
-    await expect(page.locator('.selected-quote')).toBeVisible();
+    await expect(page.locator('.ask-button')).toBeVisible();
     await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
     const cards = page.getByTestId('reading-card'); await expect(cards).toHaveCount(2);
     await cards.nth(0).locator('textarea').fill('我的已提交回答');
@@ -127,6 +127,8 @@ test('DOCX and existing TXT keep independent state after multi-file open and ref
     { name: 'existing.txt', mimeType: 'text/plain', buffer: readingTxt(`Other ${Date.now()}`) },
   ]);
   await opened; await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await expect(page.getByTestId('reading-load-panel')).toHaveCount(0);
   await page.getByRole('tab', { name: 'word.docx', exact: true }).click();
   await expect(page.locator('.text-reader-toolbar')).toHaveCount(0);
   await page.locator('.text-reader-scroll').evaluate(root => root.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log(1.2) / .002, ctrlKey: true, bubbles: true, cancelable: true })));

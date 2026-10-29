@@ -1,3 +1,4 @@
+import type { SourceRange } from './source-highlight';
 import { referenceFor, type ReadingImportSnapshot, type ReadingWebVersion } from './import-model';
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
@@ -11,7 +12,7 @@ type Scope = 'guest' | 'account';
 export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
-  selectedText: string; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
+  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
@@ -306,10 +307,10 @@ export class ReadingWorkspace {
     const file = id ? this.files.get(id) : undefined;
     if (file) file.session.update({ ...file.session.document.state, ...update }, immediate);
   }
-  selection(text: string, page: number, top: number, id = this.activeId) {
+  selection(text: string, page: number, top: number, id = this.activeId, ranges?: SourceRange[]) {
     const file = id ? this.files.get(id) : undefined;
     if (!file) return;
-    file.view.selectedText = text; file.view.selectionTop = top; file.view.selectionPage = page;
+    file.view.selectedRanges = ranges; file.view.selectedText = text; file.view.selectionTop = top; file.view.selectionPage = page;
     this.updateState({ currentPage: page }, false, id); this.emit();
   }
   updateCard(id: string, update: Partial<ReadingCard>, immediate = false) {
@@ -320,6 +321,7 @@ export class ReadingWorkspace {
     const file = this.active;
     if (!file || this.busy || !file.view.selectedText || file.view.generating) return;
     const generation = ++file.generation;
+    const sourceRanges = file.view.selectedRanges ? structuredClone(file.view.selectedRanges) : undefined;
     const sourceText = file.view.selectedText, page = file.view.selectionPage, top = file.view.selectionTop;
     file.view.generating = true; file.view.error = null; this.error = null; this.emit();
     const valid = () => !this.disposed && this.files.get(file.view.id) === file && generation === file.generation;
@@ -331,7 +333,7 @@ export class ReadingWorkspace {
       const cards: ReadingCard[] = data.questions.map((item: { question: string; referenceAnswer: string }, offset: number) => ({
         id: crypto.randomUUID(), createdAt: new Date().toISOString(), question: item.question, referenceAnswer: item.referenceAnswer || noReference,
         ...(file.session.document.import ? { sourceReference: referenceFor(file.session.document.import.snapshotId, file.session.document.format, file.view.content, page, top) } : {}),
-        sourceText, page, top: top + offset * 30, answer: '', submitted: false, showReference: false, favorite: true, closed: false,
+        sourceRanges, sourceText, page, top: top + offset * 30, answer: '', submitted: false, showReference: false, favorite: true, closed: false,
       }));
       file.session.update({ ...file.session.document.state, cards: [...file.session.document.state.cards, ...cards] }, true);
     } catch { if (valid()) file.view.error = 'generateFailed'; }

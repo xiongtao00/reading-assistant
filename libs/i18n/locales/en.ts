@@ -103,6 +103,7 @@ export const en: Locale = {
     "account": "Records are saved to your account.",
     "restored": "Previous reading record restored",
     "viewerLabel": "PDF reader, {count} pages",
+    "markerSymbol": "Q",
     "markerTitle": "Open question card"
 },
   common: {

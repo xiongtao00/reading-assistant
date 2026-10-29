@@ -30,7 +30,7 @@ async function selectParagraph(page: Page, paragraph = 2, keyboard = false) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     element.dispatchEvent(keyboard ? new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }) : new MouseEvent('mouseup', { bubbles: true }));
   }, keyboard);
-  await expect(page.locator('.selected-quote')).toBeVisible();
+  await expect(page.locator('.ask-button')).toBeVisible();
 }
 async function scrollToParagraph(page: Page, paragraph: number) {
   await page.locator('.text-reader-scroll').evaluate((root, number) => {
@@ -58,13 +58,13 @@ for (const format of ['epub', 'markdown', 'txt'] as const) {
     await expect(page.locator('.text-reader-scroll')).toBeVisible();
     await expect(page.locator('.pdf-canvas-viewer')).toHaveCount(0);
     await selectParagraph(page, 2, format === 'txt');
-    const selected = await page.locator('.selected-quote').innerText();
+    const selected = await page.evaluate(() => window.getSelection()?.toString() || '');
     await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
     const card = page.getByTestId('reading-card'); await expect(card).toHaveCount(1);
     await card.locator('textarea').fill(`${format} 的回答`);
     await card.getByRole('button', { name: '提交答案', exact: true }).click();
     await card.getByRole('button', { name: '查看答案', exact: true }).click();
-    await expect(card.locator('.card-reference p')).toContainText(selected.slice(1, 16));
+    await expect(card.locator('.card-reference p')).toContainText(selected.slice(0, 15));
     await scrollToParagraph(page, 20);
     await expect.poll(async () => (await saved(page)).state.currentPage).toBe(20);
     await card.getByRole('button', { name: '原文第 2 段', exact: true }).click();

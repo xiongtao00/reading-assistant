@@ -306,7 +306,7 @@ test('multiple PDFs keep independent answers, page, zoom and selection through s
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('只属于 alpha 的回答');
   await expect(page.locator('.pdf-zoom-controls span')).toHaveText('120%');
   expect((await serverDocument(page)).state.currentPage).toBe(3);
-  await expect(page.locator('.selected-quote')).toBeVisible();
+  await expect(page.locator('.ask-button')).toBeVisible();
   await expect(status(page)).toHaveAttribute('data-status', 'saved');
   await page.reload(); await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'alpha.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -482,7 +482,8 @@ test('long PDFs allocate only nearby bitmaps and keep distant pages selectable a
     window.getSelection()!.removeAllRanges(); window.getSelection()!.addRange(range);
     span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await expect(page.locator('.selected-quote')).toContainText('page 80');
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('page 80');
+  await expect(page.locator('.ask-button')).toBeVisible();
   await viewer.evaluate(root => { root.scrollTop = 0; });
   await expect(viewer.locator('.pdf-page[data-page="1"] .pdf-text-layer span').first()).toBeAttached();
   await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(1);

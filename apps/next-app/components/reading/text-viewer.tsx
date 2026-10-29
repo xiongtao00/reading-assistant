@@ -1,4 +1,6 @@
 "use client";
+import { captureSourceRanges, useSourceHighlights } from './source-highlights';
+import type { SourceHighlight, SourceRange } from '@libs/reading/source-highlight';
 import { createElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkMath from 'remark-math';
@@ -13,11 +15,12 @@ import { useTranslation } from '@/hooks/use-translation';
 
 type Marker = { page: number; index: number; active: boolean; open?: boolean };
 type Props = {
+  highlights?: SourceHighlight[];
   content: ReadableContent; currentPage: number; scale: number;
   onOpenLink?: (url: string) => void;
   pageRequest?: { page: number; request: number };
   onPageChange: (page: number) => void; onScaleChange: (scale: number) => void;
-  onTextSelect: (text: string, page: number, top: number) => void;
+  onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void;
   markers: Marker[]; onMarkerClick: (index: number) => void;
 };
 const BlockContent = memo(function BlockContent({ block, urls, basePath }: { block: ReadingBlock; urls: Record<string, string>; basePath?: string }) {
@@ -41,9 +44,10 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath }: { blo
   return <p><MathText text={block.text}/></p>;
 });
 
-export function TextViewer({ content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
+export function TextViewer({ highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const host = useRef<HTMLDivElement>(null);
+  useSourceHighlights(host, highlights, '[data-paragraph]');
   const initialPage = useRef(currentPage); initialPage.current = currentPage;
   const scaleRef = useRef(scale); scaleRef.current = scale;
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
@@ -142,7 +146,7 @@ export function TextViewer({ content, currentPage, scale, onOpenLink, pageReques
     const start = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer as Element : range.startContainer.parentElement;
     const block = start?.closest<HTMLElement>('[data-paragraph]');
     const value = selection.toString().trim();
-    if (value && block) onTextSelect(value, Number(block.dataset.paragraph), 0);
+    if (value && block) onTextSelect(value, Number(block.dataset.paragraph), 0, captureSourceRanges(root, selection, '[data-paragraph]'));
   }
   return <div className="text-viewer-shell reader-with-outline">
     <ReaderOutline items={outline} current={currentPage} navigate={page => { goTo(page); onPageChange(page); }}/>
@@ -162,7 +166,7 @@ export function TextViewer({ content, currentPage, scale, onOpenLink, pageReques
       }} style={{ fontSize: '18px', zoom: scale / 1.25 }}>
         {content.blocks.map((block, index) => {
           if (block.table && content.blocks[index - 1]?.table?.id === block.table.id) return null;
-          const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>♥</button>)}</div>;
+          const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>{text.markerSymbol}</button>)}</div>;
           if (block.table) {
             const rows: ReadingBlock[] = [];
             for (let i = index; i < content.blocks.length && content.blocks[i].table?.id === block.table.id; i++) rows.push(content.blocks[i]);

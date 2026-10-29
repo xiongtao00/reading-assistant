@@ -1,4 +1,6 @@
 "use client";
+import { captureSourceRanges, useSourceHighlights } from './source-highlights';
+import type { SourceHighlight, SourceRange } from '@libs/reading/source-highlight';
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ReaderOutline, type ReaderOutlineItem } from "./reader-outline";
 import { readPdfOutline } from "./pdf-outline";
@@ -8,9 +10,10 @@ import { attachPdfZoomGestures } from "./pdf-gestures";
 import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
+export function PdfViewer({ highlights = [], src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { highlights?: SourceHighlight[]; src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markerClickRef = useRef(onMarkerClick); markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
+  useSourceHighlights(host, highlights, '.pdf-text-layer');
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
   const setScale = (value: number | ((previous: number) => number), point?: PdfZoomPoint) => {
@@ -68,7 +71,7 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
             const selection = window.getSelection(); const text = selection?.toString().trim();
             const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
             const wrapperRect = wrapper.getBoundingClientRect();
-            if (text) textSelectRef.current(text, number, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / wrapper.offsetWidth)));
+            if (text && selection) textSelectRef.current(text, number, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / wrapper.offsetWidth)), captureSourceRanges(root, selection, '.pdf-text-layer'));
           });
           wrapper.append(textLayer);
         } });
@@ -101,7 +104,7 @@ export function PdfViewer({ src, currentPage, scale, pageRequest, onScaleChange,
       if (!marker.active || !wrapper) continue;
       const pin = document.createElement("button");
       pin.className = `pdf-card-marker${marker.open ? " is-open" : ""}`;
-      pin.textContent = "♥"; pin.title = t.readingRecord.markerTitle;
+      pin.textContent = t.readingRecord.markerSymbol; pin.title = t.readingRecord.markerTitle;
       pin.style.top = `${marker.top}px`;
       pin.addEventListener("click", () => markerClickRef.current?.(marker.index));
       wrapper.append(pin); markerNodes.current.push(pin);

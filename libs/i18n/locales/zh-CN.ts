@@ -103,6 +103,7 @@ export const zhCN: Locale = {
     "account": "阅读记录保存在当前账号下。",
     "restored": "已恢复上次阅读记录",
     "viewerLabel": "PDF 阅读器，共 {count} 页",
+    "markerSymbol": "Q",
     "markerTitle": "打开问答卡片"
 },
   common: {

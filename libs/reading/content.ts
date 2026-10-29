@@ -5,6 +5,7 @@ export type ReadingBlock = {
   id: string; text: string; kind: 'paragraph' | 'heading' | 'code' | 'markdown' | 'image';
   paragraph?: number; page?: number; image?: ReadingImage;
   table?: { id: string; cells: Array<{ text: string; header: boolean; colSpan: number; rowSpan: number; images?: ReadingImage[] }> };
+  links?: Array<{ start: number; end: number; url: string }>;
   level?: number; link?: string; markdown?: string; href?: string; chapter?: string;
 };
 export type ReadableContent = { title: string; blocks: ReadingBlock[]; assets?: Record<string, ReadingAsset>; basePath?: string; imageSources?: string[] };

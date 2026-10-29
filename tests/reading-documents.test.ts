@@ -220,3 +220,24 @@ it('aborts an external cancelled web fetch before persisting a version and relea
   const retry = await importWebPage('guest:cancelled', { url: 'https://articles.test/cancelled' }, async url => ({ bytes: url.endsWith('.png') ? docxPicture : new TextEncoder().encode(readingWebHtml()), contentType: url.endsWith('.png') ? 'image/png' : 'text/html', url }));
   expect(retry.snapshot.resources).toHaveLength(1);
 });
+
+import { readingAnimatedGif } from './e2e/fixtures/reading-animated';
+it('archives large animated GIFs without flattening frames or dropping later images', async () => {
+  const gifs = [readingAnimatedGif(7 * 1024 * 1024), readingAnimatedGif(4 * 1024 * 1024), readingAnimatedGif(3 * 1024 * 1024)];
+  const fetcher = vi.fn(async (url: string, options: { maxBytes: number }) => {
+    if (url.endsWith('.png')) return { bytes: docxPicture, contentType: 'image/png', url };
+    const index = /\/gif-(\d)/.exec(url)?.[1];
+    if (index !== undefined) {
+      expect(options.maxBytes).toBeGreaterThanOrEqual(gifs[Number(index)].byteLength);
+      return { bytes: gifs[Number(index)], contentType: 'image/gif', url };
+    }
+    return { bytes: new TextEncoder().encode(readingWebHtml().replace('<figure>', '<figure>' + gifs.map((_, i) => `<img src="/gif-${i}"/>`).join(''))), contentType: 'text/html', url };
+  });
+  const result = await importWebPage('guest:large-gifs', { url: 'https://articles.test/gifs' }, fetcher);
+  expect(result.snapshot.resources).toHaveLength(4);
+  for (let i = 0; i < gifs.length; i++) {
+    const path = fileFingerprint(new TextEncoder().encode(`https://articles.test/gif-${i}`));
+    const saved = await getWebImage('guest:large-gifs', result.document.id, path);
+    expect(saved?.type).toBe('image/gif'); expect(fileFingerprint(saved!.bytes)).toBe(fileFingerprint(gifs[i]));
+  }
+});

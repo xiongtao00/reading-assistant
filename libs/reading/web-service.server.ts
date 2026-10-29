@@ -1,3 +1,4 @@
+import { completeWebUrl } from './web-url';
 import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { parseHTML } from 'linkedom';
@@ -63,7 +64,7 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
       previous = await getReadingImport(ownerId, input.documentId);
       if (!previous || previous.source.kind !== 'web') throw new ReadingWebError('not_found');
     }
-    const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : input.url || '');
+    const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : completeWebUrl(input.url || ''));
     if (!previous) {
       // Opening an already imported URL uses its latest stored version. Only explicit refetch contacts the site.
       const [latest] = await db.select({ id: readingDocument.id }).from(readingWebPage)

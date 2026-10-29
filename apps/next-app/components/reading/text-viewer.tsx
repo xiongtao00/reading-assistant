@@ -14,6 +14,7 @@ import { useTranslation } from '@/hooks/use-translation';
 type Marker = { page: number; index: number; active: boolean; open?: boolean };
 type Props = {
   content: ReadableContent; currentPage: number; scale: number;
+  onOpenLink?: (url: string) => void;
   pageRequest?: { page: number; request: number };
   onPageChange: (page: number) => void; onScaleChange: (scale: number) => void;
   onTextSelect: (text: string, page: number, top: number) => void;
@@ -27,10 +28,20 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath }: { blo
   if (block.image) return <ReaderImage image={block.image} urls={urls}/>;
   if (block.kind === 'heading') return createElement(`h${Math.min(6, Math.max(1, block.level || 2))}`, null, block.link ? <a href={defaultUrlTransform(block.link)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MathText text={block.text}/></a> : <MathText text={block.text}/>);
   if (block.kind === 'code') return <pre><code>{block.text}</code></pre>;
+  if (block.links?.length) {
+    const parts = []; let offset = 0;
+    for (const link of block.links) {
+      if (link.start < offset || link.end <= link.start || link.end > block.text.length) continue;
+      parts.push(<MathText key={`text-${offset}`} text={block.text.slice(offset, link.start)}/>);
+      parts.push(<a key={`link-${link.start}`} href={defaultUrlTransform(link.url)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MathText text={block.text.slice(link.start, link.end)}/></a>);
+      offset = link.end;
+    }
+    return <p>{parts}<MathText text={block.text.slice(offset)}/></p>;
+  }
   return <p><MathText text={block.text}/></p>;
 });
 
-export function TextViewer({ content, currentPage, scale, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
+export function TextViewer({ content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const host = useRef<HTMLDivElement>(null);
   const initialPage = useRef(currentPage); initialPage.current = currentPage;
@@ -140,7 +151,15 @@ export function TextViewer({ content, currentPage, scale, pageRequest, onPageCha
       <button type="button" aria-label={text.decreaseFont} disabled={scale <= .75} onClick={() => changeScale(Math.max(.75, scale - .25))}>−</button><span>{Math.round(scale * 80)}%</span><button type="button" aria-label={text.increaseFont} disabled={scale >= 2.5} onClick={() => changeScale(Math.min(2.5, scale + .25))}>＋</button>
     </div>
     <div className="text-reader-scroll" ref={host} tabIndex={0} aria-label={text.textViewerLabel} onMouseUp={selectText} onKeyUp={selectText} onTouchEnd={selectText}>
-      <div className="text-reader-zoom-canvas"><article className="text-reader-document" style={{ fontSize: '18px', zoom: scale / 1.25 }}>
+      <div className="text-reader-zoom-canvas"><article className="text-reader-document" onClick={event => {
+        if (!onOpenLink || !(event.target instanceof Element)) return;
+        const link = event.target.closest<HTMLAnchorElement>('a[href]');
+        if (!link || !event.currentTarget.contains(link)) return;
+        const href = link.getAttribute('href');
+        if (!href || !/^https?:\/\//i.test(href)) return;
+        event.preventDefault();
+        onOpenLink(href);
+      }} style={{ fontSize: '18px', zoom: scale / 1.25 }}>
         {content.blocks.map((block, index) => {
           if (block.table && content.blocks[index - 1]?.table?.id === block.table.id) return null;
           const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>♥</button>)}</div>;

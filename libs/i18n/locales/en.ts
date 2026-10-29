@@ -3,7 +3,7 @@ import type { Locale } from './types'
 export const en: Locale = {
   readingRecord: {
     webUrl: "Web address",
-    webUrlPlaceholder: "https://example.com/article",
+    webUrlPlaceholder: "example.com/article",
     openWeb: "Open web page",
     loadingDocument: "Loading…",
     stopLoading: "Stop loading",
@@ -20,6 +20,7 @@ export const en: Locale = {
     webUnchanged: "Content unchanged; using the saved snapshot.",
     invalidUrl: "Enter a valid public HTTP or HTTPS address without credentials.",
     blockedUrl: "This address is not a public website. Local and private network addresses are blocked.",
+    webAccessRestricted: "This site restricted access or requires browser verification. Open it in a browser to check access, then retry; browser verification may not grant access to server fetching.",
     webFetchFailed: "Could not fetch this page. It may be unavailable or require login. Your current reading is preserved.",
     webTimeout: "The website took too long to respond. Please try again.",
     webTooLarge: "The page or its images exceed the reading import limit.",

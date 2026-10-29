@@ -106,3 +106,34 @@ it('extracts Sina topic data as sections and linked stories without executing sc
   expect(article.images).toHaveLength(1);
   expect(() => extractWebArticle(html, 'https://other.test/topic')).toThrow('no_article');
 });
+
+it('preserves safe paragraph link ranges without changing text or paragraph boundaries', () => {
+  const html = `<html><body><article class="markdown-body"><h1>Links chapter</h1><p>Read   <a href="../next?a=1&amp;b=2">the <strong>next</strong> article</a> then <a href="javascript:alert(1)">unsafe text</a> and <a href="https://example.com/end">the end</a>.</p><ul><li>Choose <a href="https://example.com/list">this item</a> for further details.</li></ul></article></body></html>`;
+  const { content } = extractWebArticle(html, 'https://github.com/example/book/blob/main/chapter.md');
+  const paragraph = content.blocks.find(block => block.text.startsWith('Read'))!;
+  expect(paragraph.text).toBe('Read the next article then unsafe text and the end.');
+  expect(paragraph.links?.map(link => ({ text: paragraph.text.slice(link.start, link.end), url: link.url }))).toEqual([{ text: 'the next article', url: 'https://github.com/example/book/blob/next?a=1&b=2' }, { text: 'the end', url: 'https://example.com/end' }]);
+  const list = content.blocks.find(block => block.text.startsWith('• Choose'))!;
+  expect(list.links?.map(link => list.text.slice(link.start, link.end))).toEqual(['this item']);
+});
+
+it('ignores comments when walking an ordinary article', () => {
+  const paragraph = 'An ordinary news paragraph has enough text to be extracted reliably and retain the complete story.';
+  const html = `<html><head><title>News article</title></head><body><article><h1>News article</h1><!-- news tracking placeholder --><div><!-- wrapper comment --><p>${paragraph}</p><p>${paragraph}</p></div></article></body></html>`;
+  const { content } = extractWebArticle(html, 'https://news.sina.cn/2026-10-29/detail-example.d.html');
+  expect(content.blocks.filter(block => block.text === paragraph)).toHaveLength(2);
+  expect(content.blocks.some(block => block.text.includes('comment') || block.text.includes('tracking'))).toBe(false);
+});
+it('extracts WeChat article hidden until scripts run, including lazy images and title', () => {
+  const html = `<html><body><h1 id="activity-name">微信公众号正文标题</h1><div id="js_content" style="visibility:hidden;opacity:0" aria-hidden="true"><!-- tracking --><p>这里是完整的微信公众号正文，原站在脚本运行前隐藏正文，但静态 HTML 中已经包含可阅读的文章内容。</p><img data-src="https://mmbiz.qpic.cn/article.png"><script>window.injected=true</script></div><p>不应混入的推荐广告</p></body></html>`;
+  const { content, images } = extractWebArticle(html, 'https://mp.weixin.qq.com/s/example');
+  expect(content.title).toBe('微信公众号正文标题'); expect(content.blocks[0].text).toBe(content.title);
+  expect(content.blocks.some(block => block.text.includes('完整的微信公众号正文'))).toBe(true);
+  expect(content.blocks.some(block => /推荐广告|injected|tracking/.test(block.text))).toBe(false);
+  expect(images.map(image => image.url)).toEqual(['https://mmbiz.qpic.cn/article.png']);
+});
+it('rejects verification pages rather than saving a challenge as an article', () => {
+  for (const url of ['https://mp.weixin.qq.com/mp/wappoc_appmsgcaptcha?token=example','https://mp.weixin.qq.com/s/example']) {
+    expect(() => extractWebArticle('<html><body><h1>环境异常</h1><p>当前环境异常，完成验证后即可继续访问。</p></body></html>', url)).toThrow('access_restricted');
+  }
+});

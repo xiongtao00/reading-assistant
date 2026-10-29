@@ -8,7 +8,7 @@ import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy';
+export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
@@ -131,7 +131,7 @@ export class ReadingWorkspace {
       const data = await response.json();
       if (!this.current(token)) return;
       if (!response.ok) {
-        const errors: Record<string, WorkspaceError> = { invalid_url: 'invalidUrl', blocked_url: 'blockedUrl', fetch_failed: 'webFetchFailed', fetch_timeout: 'webTimeout', web_too_large: 'webTooLarge', unsupported_web: 'webUnsupported', no_article: 'webNoArticle', web_busy: 'webBusy', no_text: 'webNoArticle', text_too_large: 'textTooLarge' };
+        const errors: Record<string, WorkspaceError> = { access_restricted: 'webAccessRestricted', invalid_url: 'invalidUrl', blocked_url: 'blockedUrl', fetch_failed: 'webFetchFailed', fetch_timeout: 'webTimeout', web_too_large: 'webTooLarge', unsupported_web: 'webUnsupported', no_article: 'webNoArticle', web_busy: 'webBusy', no_text: 'webNoArticle', text_too_large: 'textTooLarge' };
         this.loadError(pendingId, errors[data.code] || 'openFailed'); return;
       }
       await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], data.unchanged, token, shouldActivate);

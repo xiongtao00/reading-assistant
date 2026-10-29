@@ -1,5 +1,5 @@
 export const readingConfig = {
-  web: { maxHtmlBytes: 5 * 1024 * 1024, maxImageBytes: 2 * 1024 * 1024, maxImageTotalBytes: 12 * 1024 * 1024, maxImages: 32, maxRedirects: 4, requestTimeoutMs: 10000, imageTimeoutMs: 8000, totalTimeoutMs: 45000 },
+  web: { maxHtmlBytes: 5 * 1024 * 1024, maxImageBytes: 8 * 1024 * 1024, maxImageTotalBytes: 32 * 1024 * 1024, maxImages: 32, maxRedirects: 4, requestTimeoutMs: 10000, imageTimeoutMs: 8000, totalTimeoutMs: 45000 },
   maxFileBytes: 50 * 1024 * 1024,
   maxExpandedBytes: 100 * 1024 * 1024,
   maxTextCharacters: 2_000_000,

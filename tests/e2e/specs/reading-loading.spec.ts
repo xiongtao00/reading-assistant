@@ -85,3 +85,88 @@ test('Sina topic embedded JSON renders headings, summaries and safe story links'
   await expect(page.locator('.text-reader-document')).toContainText('这里是新闻摘要');
   expect(await page.evaluate(() => (window as unknown as { __topicInjected?: boolean }).__topicInjected)).toBeUndefined();
 });
+
+test('web body links open internal tabs with keyboard support, reuse and isolated failure', async ({ page }) => {
+  const source = 'https://github.com/example/book/blob/main/source.md', next = 'https://example.com/next', broken = 'https://example.com/broken';
+  const responses = [snapshotResponse(`<html><body><article class="markdown-body"><h1>Source article</h1><p>Read <a href="${next}">the next article</a> or <a href="${broken}">broken article</a>.</p></article></body></html>`, source), snapshotResponse(`<html><body><article class="markdown-body"><h1>Next article</h1><p>Continue reading this second article, or go back to <a href="${source}">source article</a>.</p></article></body></html>`, source)];
+  responses[1].document.id = 'c'.repeat(64); responses[1].snapshot.documentId = responses[1].document.id;
+  responses[1].snapshot.source.url = next; responses[1].snapshot.source.finalUrl = next;
+  const requests: string[] = [];
+  await page.route('**/api/reading/web', route => {
+    const url = route.request().postDataJSON().url; requests.push(url);
+    return url === broken ? route.fulfill({ status: 422, json: { code: 'no_article' } }) : route.fulfill({ json: responses[url === next ? 1 : 0] });
+  });
+  await page.goto('/zh-CN'); await startWeb(page, source);
+  const link = page.locator('.text-reader-document').getByRole('link', { name: 'the next article' });
+  await expect(link).toHaveAttribute('href', next);
+  const originalId = await page.getByRole('tab', { selected: true }).getAttribute('id');
+  await link.focus(); await link.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Next article', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveCount(2); expect(page.context().pages()).toHaveLength(1);
+  await page.locator('.text-reader-document').getByRole('link', { name: 'source article' }).click();
+  await expect(page.locator(`[id="${originalId}"]`)).toHaveAttribute('aria-selected', 'true');
+  expect(requests).toEqual([source, next]); await expect(page.getByRole('tab')).toHaveCount(2);
+  await page.locator('.text-reader-document').getByRole('link', { name: 'broken article' }).click();
+  await expect(page.getByTestId('reading-load-panel').getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(3); await expect(page.locator('.qa-pane').getByRole('alert')).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test('WeChat hidden article renders safely and restricted sources fail inside their tab', async ({ page }) => {
+  const url = 'https://mp.weixin.qq.com/s/article', html = '<html><body><h1 id="activity-name">微信文章</h1><div id="js_content" style="visibility:hidden;opacity:0"><!-- comment --><p>这里是微信文章正文，静态页面中已经包含这些可阅读文字，不需要执行网站脚本才能提取和阅读。</p><script>window.__wechatInjected=true</script></div></body></html>';
+  await page.route('**/api/reading/web', route => route.request().postDataJSON().url === url ? route.fulfill({ json: snapshotResponse(html, url) }) : route.fulfill({ status: 422, json: { code: 'access_restricted' } }));
+  await page.goto('/zh-CN'); await startWeb(page, url);
+  await expect(page.locator('.text-reader-document h1')).toHaveText('微信文章');
+  await expect(page.locator('.text-reader-document')).toContainText('这里是微信文章正文');
+  expect(await page.evaluate(() => (window as unknown as { __wechatInjected?: boolean }).__wechatInjected)).toBeUndefined();
+  await expect(page.getByRole('button', { name: '打开网页', exact: true })).toBeEnabled();
+  await startWeb(page, 'https://zhuanlan.zhihu.com/p/example');
+  await expect(page.getByTestId('reading-load-panel').getByRole('alert')).toContainText('网站限制了访问');
+  await expect(page.getByRole('tab')).toHaveCount(2); await expect(page.locator('.qa-pane').getByRole('alert')).toHaveCount(0);
+  await page.getByRole('tab', { name: '微信文章', exact: true }).click();
+  await expect(page.locator('.text-reader-document')).toContainText('这里是微信文章正文');
+});
+
+import { readingAnimatedGif } from '../fixtures/reading-animated';
+import { createHash } from 'node:crypto';
+test('large GIF image stays animated in the reader', async ({ page }) => {
+  const gif = readingAnimatedGif(), url = 'https://mp.weixin.qq.com/s/animated';
+  const data = snapshotResponse('<html><body><h1 id="activity-name">动图阅读</h1><div id="js_content"><p>网页动图应保留原始动画帧并在阅读区播放，正文和图片都能正常保存与读取，不转换为静态缩略图。</p><img data-src="https://example.com/animation.gif" alt="Animated example"></div></body></html>', url);
+  const path = data.snapshot.content.blocks.find(block => block.image)!.image!.src.slice('reading-asset:'.length);
+  const response = { ...data, snapshot: { ...data.snapshot, resources: [{ path, mediaType: 'image/gif', byteLength: gif.length, fingerprint: createHash('sha256').update(gif).digest('hex') }] } };
+  await page.route('**/api/reading/web', route => route.fulfill({ json: response }));
+  await page.route('**/api/reading/documents/*/images/*', route => route.fulfill({ contentType: 'image/gif', body: gif }));
+  await page.goto('/zh-CN'); await startWeb(page, url);
+  const img = page.locator('.text-reader-document img');
+  await expect.poll(() => img.evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(2);
+  const frames = await img.evaluate(async node => {
+    const bytes = await (await fetch((node as HTMLImageElement).src)).arrayBuffer();
+    const Decoder = (window as unknown as { ImageDecoder: new (input: { data: ArrayBuffer; type: string }) => any }).ImageDecoder;
+    const decoder = new Decoder({ data: bytes, type: 'image/gif' }); await decoder.tracks.ready;
+    const colors = [];
+    for (let index = 0; index < 2; index++) {
+      const frame = await decoder.decode({ frameIndex: index });
+      const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+      const context = canvas.getContext('2d')!; context.drawImage(frame.image, 0, 0); colors.push([...context.getImageData(0, 0, 1, 1).data]); frame.image.close();
+    }
+    const result = { count: decoder.tracks.selectedTrack.frameCount, colors }; decoder.close(); return result;
+  });
+  expect(frames.count).toBe(2); expect(frames.colors[0]).not.toEqual(frames.colors[1]);
+});
+
+for (const submit of ['Enter', 'confirm'] as const) test(`address without protocol defaults to HTTPS via ${submit}`, async ({ page }) => {
+  const url = 'https://example.com/path?query=1';
+  let requested = '';
+  await page.route('**/api/reading/web', route => {
+    requested = route.request().postDataJSON().url;
+    const data = snapshotResponse('<html><body><article class="markdown-body"><h1>Completed address</h1><p>A complete readable article with enough content to exercise the normal import flow and display its title.</p></article></body></html>', 'https://github.com/example/book/blob/main/page.md');
+    data.snapshot.source.url = url; data.snapshot.source.finalUrl = url;
+    return route.fulfill({ json: data });
+  });
+  await page.goto('/zh-CN'); await page.getByRole('button', { name: '打开网页', exact: true }).click();
+  const input = page.getByTestId('reading-url');
+  await input.fill('not a URL'); await input.press('Enter'); await expect(input).toBeVisible(); expect(requested).toBe('');
+  await input.fill('  example.com/path?query=1  ');
+  if (submit === 'Enter') await input.press('Enter'); else await page.locator('.reading-web-dialog').getByRole('button', { name: '确认', exact: true }).click();
+  await expect(page.locator('.text-reader-document h1')).toHaveText('Completed address'); expect(requested).toBe(url);
+});

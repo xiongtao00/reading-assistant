@@ -3,7 +3,7 @@ import type { Locale } from './types'
 export const zhCN: Locale = {
   readingRecord: {
     webUrl: "网页地址",
-    webUrlPlaceholder: "https://example.com/article",
+    webUrlPlaceholder: "example.com/article",
     openWeb: "打开网页",
     loadingDocument: "正在加载…",
     stopLoading: "停止加载",
@@ -20,6 +20,7 @@ export const zhCN: Locale = {
     webUnchanged: "内容未变化，继续使用已保存快照。",
     invalidUrl: "请输入有效的公开 HTTP 或 HTTPS 网址，不能包含账号密码。",
     blockedUrl: "该地址不是公开网站，不支持本机或内网地址。",
+    webAccessRestricted: "网站限制了访问，或要求在浏览器中验证。请在浏览器中检查是否可访问后重试；浏览器验证不一定能解除服务器抓取限制。",
     webFetchFailed: "网页抓取失败，网站可能暂不可用或需要登录。当前阅读内容已保留。",
     webTimeout: "网站响应超时，请稍后重试。",
     webTooLarge: "网页或图片超过阅读导入大小限制。",

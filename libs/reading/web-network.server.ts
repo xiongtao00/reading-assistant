@@ -5,7 +5,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import ipaddr from 'ipaddr.js';
 import { readingConfig } from '../../config/reading';
-export type WebErrorCode = 'invalid_url' | 'blocked_url' | 'fetch_failed' | 'fetch_timeout' | 'web_too_large' | 'unsupported_web' | 'no_article' | 'not_found' | 'web_busy';
+export type WebErrorCode = 'invalid_url' | 'blocked_url' | 'fetch_failed' | 'fetch_timeout' | 'web_too_large' | 'unsupported_web' | 'no_article' | 'not_found' | 'web_busy' | 'access_restricted';
 export class ReadingWebError extends Error { constructor(public code: WebErrorCode) { super(code); } }
 export function normalizeWebUrl(input: string): string {
   let url: URL;
@@ -39,11 +39,11 @@ export async function fetchPublicUrl(input: string, options: { maxBytes: number;
         const request = (url.protocol === 'https:' ? https : http).request(url, {
           method: 'GET', agent: false, signal, family: pinned.family,
           lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
-          headers: { 'User-Agent': 'ReadingAssistant/1.0', Accept: 'text/html,application/xhtml+xml,image/*;q=0.8', 'Accept-Encoding': 'identity' },
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', Accept: 'text/html,application/xhtml+xml,image/*;q=0.8', 'Accept-Encoding': 'identity' },
         }, response => {
           const status = response.statusCode || 0, location = response.headers.location;
           if ([301, 302, 303, 307, 308].includes(status) && location) { response.destroy(); resolve({ bytes: new Uint8Array(), location, contentType: '', status }); return; }
-          if (status < 200 || status >= 300) { response.destroy(); reject(new ReadingWebError('fetch_failed')); return; }
+          if (status < 200 || status >= 300) { response.destroy(); reject(new ReadingWebError([401, 403, 429].includes(status) ? 'access_restricted' : 'fetch_failed')); return; }
           const encoding = (response.headers['content-encoding'] || 'identity').toLowerCase();
           const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null;
           if (encoding !== 'identity' && !decoder) { response.destroy(); reject(new ReadingWebError('unsupported_web')); return; }

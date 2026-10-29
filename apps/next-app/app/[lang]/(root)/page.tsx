@@ -7,6 +7,8 @@ import { useTranslation } from "@/hooks/use-translation";
 import { ReadingWorkspace, emptyWorkspace, type ReadingFileView, type ReadingPendingTab } from "@libs/reading/workspace";
 import { readingFileAccept, type ReadingCard } from "@libs/reading/session";
 
+import { completeWebUrl } from "@libs/reading/web-url";
+
 const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then(module => module.TextViewer));
 
 export default function Home() {
@@ -17,8 +19,13 @@ export default function Home() {
   const webOptionsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (webOptionsId && !webOptionsDialog.current?.open) webOptionsDialog.current?.showModal(); }, [webOptionsId]);
   async function openWeb(url: string, documentId?: string) {
+    url = completeWebUrl(url);
     const controller = manager.current;
     if (!controller || workspace.busy) return;
+    if (!documentId) {
+      const existing = workspace.files.find(item => item.web && (item.web.sourceUrl === url || item.web.finalUrl === url));
+      if (existing) { controller.select(existing.id); return; }
+    }
     await controller.openWeb(url, documentId);
   }
   const webDialog = useRef<HTMLDialogElement>(null);
@@ -81,10 +88,15 @@ export default function Home() {
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
     <dialog className="reading-web-dialog" ref={webDialog} aria-labelledby="reading-web-dialog-title">
-      <form onSubmit={event => { event.preventDefault(); webDialog.current?.close(); void openWeb(webUrl.trim()); }}>
+      <form onSubmit={event => { event.preventDefault();
+        const input = event.currentTarget.querySelector('input')!;
+        const url = completeWebUrl(webUrl);
+        try { if (/\s/.test(url) || !['http:', 'https:'].includes(new URL(url).protocol)) throw new Error(); }
+        catch { input.setCustomValidity(text.invalidUrl); input.reportValidity(); return; }
+        webDialog.current?.close(); void openWeb(url); }}>
         <h2 id="reading-web-dialog-title">{text.openWeb}</h2>
         <label htmlFor="reading-url">{text.webUrl}</label>
-        <input id="reading-url" data-testid="reading-url" type="url" autoFocus required maxLength={4096} placeholder={text.webUrlPlaceholder} value={webUrl} onChange={event => setWebUrl(event.target.value)}/>
+        <input id="reading-url" data-testid="reading-url" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus required maxLength={4096} placeholder={text.webUrlPlaceholder} value={webUrl} onChange={event => { event.target.setCustomValidity(''); setWebUrl(event.target.value); }}/>
         <div className="reading-web-dialog-actions"><button type="button" onClick={() => webDialog.current?.close()}>{t.actions.cancel}</button><button type="submit" disabled={!webUrl.trim()}>{t.actions.confirm}</button></div>
       </form>
     </dialog>
@@ -138,7 +150,7 @@ export default function Home() {
           onScaleChange={onScaleChange} onPageChange={onPageChange}
           onTextSelect={(value, page, top) => manager.current?.selection(value, page, top, file?.id)}
           markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
-          onMarkerClick={markerClick}/> : file?.content ? <TextViewer key={reading.document.id} content={file.content} currentPage={currentPage} scale={scale}
+          onMarkerClick={markerClick}/> : file?.content ? <TextViewer key={reading.document.id} onOpenLink={file.web ? url => { void openWeb(url); } : undefined} content={file.content} currentPage={currentPage} scale={scale}
             pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
             onTextSelect={(value, paragraph, top) => manager.current?.selection(value, paragraph, top, file.id)}
             markers={cards.map((card, index) => ({ page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null

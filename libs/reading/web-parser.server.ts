@@ -18,6 +18,18 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
   Object.defineProperty(document, 'documentURI', { value: finalUrl });
   Object.defineProperty(document, 'baseURI', { value: baseUrl });
   const location = new URL(finalUrl);
+  const wechat = location.hostname === 'mp.weixin.qq.com';
+  if ((wechat && /\/(?:mp\/)?(?:wappoc_appmsgcaptcha|verify|captcha)/i.test(location.pathname)) ||
+      (wechat && !document.querySelector('#js_content') && /当前环境异常|完成验证后|访问过于频繁/.test(document.body.textContent || ''))) throw new ReadingWebError('access_restricted');
+  const wechatContent = wechat ? document.querySelector('#js_content') : null;
+  if (wechatContent) {
+    const article = document.createElement('article'); article.className = 'markdown-body';
+    const heading = document.createElement('h1'); heading.textContent = document.querySelector('#activity-name')?.textContent?.trim() || document.title;
+    article.appendChild(heading);
+    const body = wechatContent.cloneNode(true) as Element;
+    body.removeAttribute('style'); body.removeAttribute('hidden'); body.removeAttribute('aria-hidden');
+    article.appendChild(body); document.body.replaceChildren(article);
+  }
   const recoveredMarkdown = githubMarkdownHtml(document as unknown as Document, location);
   const topic = sinaTopicHtml(document as unknown as Document, location);
   if (recoveredMarkdown !== undefined || topic !== undefined) {
@@ -58,7 +70,7 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
   for (const node of document.querySelectorAll('script,style,iframe,object,embed,form,nav,aside,footer,[hidden],[aria-hidden="true"],.advertisement,.ads,[role="navigation"]')) node.remove();
   // GitHub already provides an explicit rendered Markdown article. Readability's
   // heuristics discard its short markdown-heading wrappers (including all headings).
-  const markdownArticle = topic !== undefined ? document.querySelector('article.markdown-body') : location.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/blob\//.test(location.pathname)
+  const markdownArticle = topic !== undefined || wechatContent ? document.querySelector('article.markdown-body') : location.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/blob\//.test(location.pathname)
     ? document.querySelector('article.markdown-body') : null;
   const article = markdownArticle ? {
     content: markdownArticle.outerHTML,
@@ -107,6 +119,7 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
   }
   function walk(node: Node) {
     if (node.nodeType === 3) { const text = clean(node.textContent || ''); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
+    if (node.nodeType !== 1) return;
     const element = node as Element, tag = element.tagName;
     if (['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH','NOSCRIPT'].includes(tag)) return;
     if (element.hasAttribute('data-reading-math')) { const text = clean(visibleText(element)); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
@@ -114,10 +127,18 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
     if (tag === 'IMG') { const picture = image(element); if (picture) blocks.push({ id: '', kind: 'image', text: '', image: picture }); return; }
     if (/^H[1-6]$/.test(tag) || ['P','PRE','LI','BLOCKQUOTE','FIGCAPTION'].includes(tag)) {
       let pending = '';
+      let links: Array<{ start: number; end: number; url: string }> = [];
       const headingLink = /^H/.test(tag) ? element.querySelector('a[href]')?.getAttribute('href') : undefined;
       let link: string | undefined; if (headingLink && !headingLink.startsWith('#')) try { link = normalizeWebUrl(new URL(headingLink, baseUrl).href); } catch {}
-      const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(/^H/.test(tag) ? { level: Number(tag[1]), ...(link ? { link } : {}) } : {}) }); pending = ''; };
-      const inline = (child: Node) => { if ((child as Element).tagName === 'IMG') { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else for (const item of child.childNodes) inline(item); };
+      const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(links.length ? { links: links.map(item => ({ ...item, start: clean(pending.slice(0, item.start) + 'x').length - 1 + (tag === 'LI' ? 2 : 0), end: clean(pending.slice(0, item.end)).length + (tag === 'LI' ? 2 : 0) })) } : {}), ...(/^H/.test(tag) ? { level: Number(tag[1]), ...(link ? { link } : {}) } : {}) }); pending = ''; links = []; };
+      const inline = (child: Node) => { if ((child as Element).tagName === 'IMG') { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else {
+        const start = pending.length;
+        for (const item of child.childNodes) inline(item);
+        if ((child as Element).tagName === 'A' && !/^H/.test(tag) && tag !== 'PRE' && pending.length > start) {
+          const href = (child as Element).getAttribute('href');
+          if (href && !href.startsWith('#')) try { links.push({ start, end: pending.length, url: normalizeWebUrl(new URL(href, baseUrl).href) }); } catch { /* Keep unsafe links as plain text. */ }
+        }
+      } };
       for (const child of element.childNodes) inline(child); flush();
     } else for (const child of element.childNodes) walk(child);
   }

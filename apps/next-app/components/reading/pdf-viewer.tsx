@@ -10,10 +10,11 @@ import { attachPdfZoomGestures } from "./pdf-gestures";
 import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export function PdfViewer({ highlights = [], src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { highlights?: SourceHighlight[]; src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
+export function PdfViewer({ marks = [], highlights = [], src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { marks?: SourceHighlight[]; highlights?: SourceHighlight[]; src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markerClickRef = useRef(onMarkerClick); markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
   useSourceHighlights(host, highlights, '.pdf-text-layer');
+  useSourceHighlights(host, marks, '.pdf-text-layer', 'mark');
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
   const setScale = (value: number | ((previous: number) => number), point?: PdfZoomPoint) => {

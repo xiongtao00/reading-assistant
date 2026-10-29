@@ -30,9 +30,9 @@ test('table import retains row locators, spans, versioned citations and answers 
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.locator('.ask-button').waitFor();
+  await page.getByTestId('reading-quiz-action').waitFor();
   // Real DOM controls discovered during the browser walkthrough.
-  await page.locator('.ask-button').click();
+  await page.getByTestId('reading-quiz-action').click();
   const card = page.getByTestId('reading-card'); await expect(card).toHaveCount(1);
   await card.locator('textarea').fill('My preserved answer');
   await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'saved');

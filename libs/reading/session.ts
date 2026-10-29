@@ -5,20 +5,27 @@ import { readingConfig } from '../../config/reading';
 export { readingConfig };
 export { readingFileAccept, readingFormat } from '../../config/reading';
 
+const sourceRangesSchema = z.array(z.object({ page: z.number().int().min(1).max(100000), start: z.number().int().min(0).max(2000000), end: z.number().int().min(1).max(2000000), text: z.string().max(20000) }).refine(value => value.end > value.start)).max(1000);
+export const readingMarkSchema = z.object({ id: z.string().uuid(), sourceText: z.string().min(1).max(20000), page: z.number().int().min(1).max(100000), sourceRanges: sourceRangesSchema.optional() });
+
 export const readingCardSchema = z.object({
+  mode: z.literal('ask').optional(),
   sourceReference: readingReferenceSchema.optional(),
-  sourceRanges: z.array(z.object({ page: z.number().int().min(1).max(100000), start: z.number().int().min(0).max(2000000), end: z.number().int().min(1).max(2000000), text: z.string().max(20000) }).refine(value => value.end > value.start)).max(1000).optional(),
-  id: z.string().uuid(), createdAt: z.string().datetime().default(() => new Date().toISOString()), question: z.string().min(1).max(12000),
+  sourceRanges: sourceRangesSchema.optional(),
+  id: z.string().uuid(), createdAt: z.string().datetime().default(() => new Date().toISOString()), question: z.string().max(12000),
   referenceAnswer: z.string().max(20000), sourceText: z.string().max(20000),
   page: z.number().int().min(1).max(100000), top: z.number().finite().min(0).max(100000),
   answer: z.string().max(20000), submitted: z.boolean(), showReference: z.boolean(),
   favorite: z.boolean(), closed: z.boolean(),
 });
 export const readingStateSchema = z.object({
+  marks: z.array(readingMarkSchema).max(readingConfig.maxMarks).optional(),
   cards: z.array(readingCardSchema).max(readingConfig.maxCards),
   currentPage: z.number().int().min(1).max(100000),
   scale: z.number().finite().min(.75).max(2.5),
 }).superRefine((state, context) => {
+  for (const card of state.cards) if (card.mode !== 'ask' && !card.question.trim()) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Question is required' });
+  if (new Set(state.marks?.map(mark => mark.id)).size !== (state.marks?.length || 0)) context.addIssue({ code: z.ZodIssueCode.custom, message: 'Duplicate mark IDs' });
   if (new Set(state.cards.map(card => card.id)).size !== state.cards.length) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'Duplicate card IDs' });
   }

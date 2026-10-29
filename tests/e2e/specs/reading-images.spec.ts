@@ -32,7 +32,7 @@ async function select(page: Page, paragraph: number) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     block.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await page.getByRole('menuitem', { name: '被提问' }).click();
   await expect(page.getByTestId('reading-card')).toHaveCount(1);
 }
 let folder: string, emptyFolder: string;

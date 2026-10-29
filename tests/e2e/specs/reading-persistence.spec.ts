@@ -26,7 +26,7 @@ async function selectAndGenerate(page: Page) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await page.getByRole('menuitem', { name: '被提问' }).click();
   await expect(page.getByTestId('reading-card').first()).toBeVisible();
 }
 async function serverDocument(page: Page): Promise<ReadingDocument> {
@@ -145,7 +145,7 @@ async function selectAndGenerateWithoutWaiting(page: Page) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await page.getByRole('menuitem', { name: '被提问' }).click();
 }
 
 test('guest document APIs enforce ownership, revisions, validation and same-origin writes', async ({ browser, baseURL }) => {
@@ -240,7 +240,7 @@ test('failed saves block closing and late generated questions cannot reopen a cl
   await expect(status(page)).toHaveAttribute('data-status', 'saved');
   let release!: () => void; const delayed = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/reading/questions', async route => { await delayed; await route.fulfill({ json: { questions: [{ question: '迟到的问题', referenceAnswer: '答案' }] } }).catch(() => {}); });
-  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await selectAndGenerateWithoutWaiting(page);
   await closeActiveFile(page); release();
   await expect(page.locator('.pdf-empty strong')).toBeVisible();
   await expect(page.getByTestId('reading-card')).toHaveCount(0);
@@ -306,7 +306,7 @@ test('multiple PDFs keep independent answers, page, zoom and selection through s
   await expect(page.getByTestId('reading-card').first().locator('textarea')).toHaveValue('只属于 alpha 的回答');
   await expect(page.locator('.pdf-zoom-controls span')).toHaveText('120%');
   expect((await serverDocument(page)).state.currentPage).toBe(3);
-  await expect(page.locator('.ask-button')).toBeVisible();
+  await expect(page.getByTestId('reading-selection-menu')).toHaveCount(0);
   await expect(status(page)).toHaveAttribute('data-status', 'saved');
   await page.reload(); await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(page.getByRole('tab', { name: 'alpha.pdf', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -384,7 +384,7 @@ test('background question generation returns to its original file and never revi
   await expect(page.getByTestId('reading-card')).toHaveCount(0);
   await activateTab(page, 'alpha.pdf'); await expect(page.getByTestId('reading-card')).toHaveCount(1);
   gate = new Promise<void>(resolve => { release = resolve; });
-  await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await selectAndGenerateWithoutWaiting(page);
   await activateTab(page, 'beta.pdf'); await page.getByRole('button', { name: '关闭 alpha.pdf', exact: true }).click(); release();
   await expect(page.getByRole('tab')).toHaveCount(1); await expect(page.getByTestId('reading-card')).toHaveCount(0);
 });
@@ -483,7 +483,7 @@ test('long PDFs allocate only nearby bitmaps and keep distant pages selectable a
     span.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
   expect(await page.evaluate(() => window.getSelection()?.toString())).toContain('page 80');
-  await expect(page.locator('.ask-button')).toBeVisible();
+  await expect(page.getByTestId('reading-quiz-action')).toBeVisible();
   await viewer.evaluate(root => { root.scrollTop = 0; });
   await expect(viewer.locator('.pdf-page[data-page="1"] .pdf-text-layer span').first()).toBeAttached();
   await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(1);

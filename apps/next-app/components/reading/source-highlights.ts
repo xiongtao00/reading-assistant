@@ -34,7 +34,7 @@ function domRange(nodes: Text[], start: number, end: number) {
 }
 
 /** Paint ranges without rewriting content DOM or disturbing native selection, links and PDF.js. */
-export function useSourceHighlights(host: RefObject<HTMLDivElement | null>, sources: SourceHighlight[], selector: string) {
+export function useSourceHighlights(host: RefObject<HTMLDivElement | null>, sources: SourceHighlight[], selector: string, kind: 'question' | 'mark' = 'question') {
   const signature = JSON.stringify(sources);
   useEffect(() => {
     const root = host.current;
@@ -43,7 +43,7 @@ export function useSourceHighlights(host: RefObject<HTMLDivElement | null>, sour
     if (!root || !registry || !HighlightType) return;
     // Install through the browser: the bundled CSS compiler predates ::highlight support.
     const style = document.createElement('style');
-    style.textContent = '::highlight(reading-question) { background-color: rgba(255, 232, 128, .28); }';
+    style.textContent = `::highlight(reading-${kind}) { background-color: ${kind === 'mark' ? 'rgba(128, 195, 151, .28)' : 'rgba(255, 232, 128, .28)'}; }`;
     document.head.appendChild(style);
     const entries: SourceHighlight[] = JSON.parse(signature);
     let frame = 0;
@@ -76,13 +76,15 @@ export function useSourceHighlights(host: RefObject<HTMLDivElement | null>, sour
           }
         }
       }
-      registry!.set('reading-question', new HighlightType!(...ranges));
-      root!.dataset.questionHighlights = String(ranges.length);
+      const highlight = new HighlightType!(...ranges);
+      (highlight as { priority?: number }).priority = kind === 'mark' ? 1 : 0;
+      registry!.set(`reading-${kind}`, highlight);
+      root!.dataset[`${kind}Highlights`] = String(ranges.length);
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
     const observer = new MutationObserver(schedule);
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     paint();
-    return () => { observer.disconnect(); style.remove(); cancelAnimationFrame(frame); registry.delete('reading-question'); delete root.dataset.questionHighlights; };
-  }, [host, signature, selector]);
+    return () => { observer.disconnect(); style.remove(); cancelAnimationFrame(frame); registry.delete(`reading-${kind}`); delete root.dataset[`${kind}Highlights`]; };
+  }, [host, signature, selector, kind]);
 }

@@ -17,7 +17,7 @@ import { useTranslation } from '@/hooks/use-translation';
 type Marker = { page: number; index: number; active: boolean; open?: boolean };
 type Props = {
   documentId: string;
-  highlights?: SourceHighlight[];
+  marks?: SourceHighlight[]; highlights?: SourceHighlight[];
   content: ReadableContent; currentPage: number; scale: number;
   onOpenLink?: (url: string) => void;
   pageRequest?: { page: number; request: number };
@@ -47,10 +47,11 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath, documen
   return <p><MathText text={block.text}/></p>;
 });
 
-export function TextViewer({ documentId, highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
+export function TextViewer({ documentId, marks = [], highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const host = useRef<HTMLDivElement>(null);
   useSourceHighlights(host, highlights, '[data-paragraph]');
+  useSourceHighlights(host, marks, '[data-paragraph]', 'mark');
   const initialPage = useRef(currentPage); initialPage.current = currentPage;
   const scaleRef = useRef(scale); scaleRef.current = scale;
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;

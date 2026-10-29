@@ -29,7 +29,7 @@ for (const format of ['pdf', 'txt', 'md', 'epub', 'docx', 'web'] as const) test(
   });
   const selected = await page.evaluate(() => window.getSelection()!.toString());
   await expect(page.locator('.selected-quote')).toHaveCount(0);
-  await page.locator('.ask-button').click(); await expect(page.getByTestId('reading-card')).toHaveCount(3); await saved(page);
+  await page.getByTestId('reading-quiz-action').click(); await expect(page.getByTestId('reading-card')).toHaveCount(3); await saved(page);
   const host = page.locator(format === 'pdf' ? '.pdf-canvas-viewer' : '.text-reader-scroll');
   await expect(host).toHaveAttribute('data-question-highlights', '1');
   const highlighted = () => page.evaluate(() => [...(CSS as any).highlights.get('reading-question')].map((range: Range) => range.toString()));
@@ -70,7 +70,7 @@ test('cross-paragraph selection highlights only its text and survives reload', a
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     last.parentElement!.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
-  await page.locator('.ask-button').click(); await saved(page);
+  await page.getByTestId('reading-quiz-action').click(); await saved(page);
   const host = page.locator('.text-reader-scroll'); await expect(host).toHaveAttribute('data-question-highlights', '2');
   const ranges = () => page.evaluate(() => [...(CSS as any).highlights.get('reading-question')].map((range: Range) => range.toString()));
   expect(await ranges()).toEqual(['Repeated passage.', 'Next paragraph']);

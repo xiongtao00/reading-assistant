@@ -12,12 +12,12 @@ type Scope = 'guest' | 'account';
 export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
-  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
+  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' }; cacheWarning: boolean; restored: boolean;
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
 export type WorkspaceView = { files: ReadingFileView[]; pendingTabs: ReadingPendingTab[]; activeId: string | null; busy: boolean; refreshingId: string | null; error: WorkspaceError | null; restoreFailed: boolean };
-type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number };
+type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number; answerController?: AbortController };
 export const emptyWorkspace = (): WorkspaceView => ({ files: [], pendingTabs: [], activeId: null, busy: false, refreshingId: null, error: null, restoreFailed: false });
 
 /** One autosave queue and selection per open document; only the active document is rendered. */
@@ -317,9 +317,45 @@ export class ReadingWorkspace {
     const file = this.active;
     if (file) file.session.update({ ...file.session.document.state, cards: file.session.document.state.cards.map(card => card.id === id ? { ...card, ...update } : card) }, immediate);
   }
+  toggleMark() {
+    const file = this.active; if (!file?.view.selectedText || this.busy) return;
+    const state = file.session.document.state, view = file.view;
+    const same = (mark: NonNullable<typeof state.marks>[number]) => mark.page === view.selectionPage && mark.sourceText === view.selectedText && JSON.stringify(mark.sourceRanges) === JSON.stringify(view.selectedRanges);
+    const marks = state.marks || [];
+    if (!marks.some(same) && marks.length >= readingConfig.maxMarks) { view.error = 'markLimit'; this.emit(); return; }
+    file.session.update({ ...state, marks: marks.some(same) ? marks.filter(mark => !same(mark)) : [...marks, { id: crypto.randomUUID(), sourceText: view.selectedText, page: view.selectionPage, sourceRanges: view.selectedRanges ? structuredClone(view.selectedRanges) : undefined }] }, true);
+  }
+  createAskCard() {
+    const file = this.active; if (!file?.view.selectedText || this.busy) return;
+    const state = file.session.document.state, view = file.view;
+    if (state.cards.length >= readingConfig.maxCards) { view.error = 'cardLimit'; this.emit(); return; }
+    const id = crypto.randomUUID();
+    const card: ReadingCard = { id, mode: 'ask', question: '', referenceAnswer: '', sourceText: view.selectedText, sourceRanges: view.selectedRanges ? structuredClone(view.selectedRanges) : undefined,
+      ...(file.session.document.import ? { sourceReference: referenceFor(file.session.document.import.snapshotId, file.session.document.format, view.content, view.selectionPage, view.selectionTop) } : {}),
+      createdAt: new Date().toISOString(), page: view.selectionPage, top: view.selectionTop, answer: '', submitted: false, showReference: false, favorite: true, closed: false };
+    file.session.update({ ...state, cards: [...state.cards, card] }, true); return id;
+  }
+  async answerCard(id: string) {
+    const file = this.active;
+    const card = file?.session.document.state.cards.find(card => card.id === id && card.mode === 'ask');
+    if (!file || !card?.question.trim() || card.referenceAnswer || this.busy || file.view.answeringId || file.view.generating) return;
+    const generation = ++file.generation;
+    file.answerController = new AbortController(); file.view.answeringId = id; file.view.answerError = undefined; this.emit();
+    const valid = () => !this.disposed && this.files.get(file.view.id) === file && generation === file.generation;
+    try {
+      await file.session.flush(); if (!valid()) return;
+      if (file.session.dirty) { file.view.answerError = { cardId: id, code: 'saveBeforeAnswer' }; return; }
+      const response = await fetch('/api/reading/answer', { method: 'POST', signal: file.answerController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ documentId: file.view.id, cardId: id }) });
+      const data = await response.json(); if (!valid()) return;
+      if (!response.ok || typeof data.answer !== 'string' || !data.answer.trim()) { file.view.answerError = { cardId: id, code: data.code === 'ai_unavailable' ? 'aiUnavailable' : 'answerFailed' }; return; }
+      const state = file.session.document.state;
+      file.session.update({ ...state, cards: state.cards.map(card => card.id === id ? { ...card, referenceAnswer: data.answer, submitted: true } : card) }, true);
+    } catch { if (valid()) file.view.answerError = { cardId: id, code: 'answerFailed' }; }
+    finally { if (valid()) { file.view.answeringId = undefined; file.answerController = undefined; this.emit(); } }
+  }
   async generate(noReference: string) {
     const file = this.active;
-    if (!file || this.busy || !file.view.selectedText || file.view.generating) return;
+    if (!file || this.busy || !file.view.selectedText || file.view.generating || file.view.answeringId) return;
     const generation = ++file.generation;
     const sourceRanges = file.view.selectedRanges ? structuredClone(file.view.selectedRanges) : undefined;
     const sourceText = file.view.selectedText, page = file.view.selectionPage, top = file.view.selectionTop;
@@ -350,7 +386,7 @@ export class ReadingWorkspace {
     if (this.busy) return;
     const file = this.files.get(id); if (!file) return;
     const token = ++this.operation; this.refreshingId = null;
-    this.busy = true; this.error = null; file.generation++; file.view.generating = false; this.emit();
+    this.busy = true; this.error = null; file.generation++; file.answerController?.abort(); file.view.answeringId = undefined; file.view.generating = false; this.emit();
     try {
       await file.session.flush();
       if (!this.current(token)) return;
@@ -369,12 +405,17 @@ export class ReadingWorkspace {
   retrySave() { return this.active?.session.flush(); }
   flushAll() { return Promise.allSettled([...this.files.values()].map(file => file.session.flush())); }
   async reloadRemote() {
-    try { await this.active?.session.reloadRemote(); }
+    const file = this.active;
+    if (file?.answerController) {
+      file.generation++; file.answerController.abort(); file.answerController = undefined;
+      file.view.answeringId = undefined; file.view.answerError = undefined; this.emit();
+    }
+    try { await file?.session.reloadRemote(); }
     catch { this.error = 'restoreFailed'; this.emit(); }
   }
   dispose() {
     this.disposed = true; this.operation++; this.loadController?.abort(); this.pending.clear();
-    for (const file of this.files.values()) { file.session.dispose(); URL.revokeObjectURL(file.view.url); }
+    for (const file of this.files.values()) { file.answerController?.abort(); file.session.dispose(); URL.revokeObjectURL(file.view.url); }
     this.files.clear();
   }
 }

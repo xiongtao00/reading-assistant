@@ -18,10 +18,11 @@ const documents = () => ids.map((id, index): ReadingDocument => ({ id, title: `$
 let workspace: ReadingWorkspace, view: WorkspaceView, docs: ReadingDocument[];
 let failSave: string | null;
 let snapshot: ReadingImportSnapshot | undefined;
+let delayedAnswer: (() => Promise<Response>) | undefined;
 let delayedQuestion: (() => Promise<Response>) | undefined;
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage());
-  cache.records.clear(); cache.pointer = { ids: [], activeId: null }; docs = documents(); snapshot = undefined; failSave = null; delayedQuestion = undefined;
+  cache.records.clear(); cache.pointer = { ids: [], activeId: null }; docs = documents(); snapshot = undefined; failSave = null; delayedQuestion = undefined; delayedAnswer = undefined;
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${crypto.randomUUID()}`);
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -29,6 +30,7 @@ beforeEach(() => {
       const index = (init?.body as File).name.startsWith('b') ? 1 : 0;
       return new Response(JSON.stringify({ document: docs[index], scope: 'guest', snapshot }));
     }
+    if (url.endsWith('/answer')) return delayedAnswer ? delayedAnswer() : Response.json({ answer: 'grounded answer' });
     if (url.endsWith('/questions')) return delayedQuestion ? delayedQuestion() : new Response(JSON.stringify({ questions: [{ question: 'question', referenceAnswer: 'answer' }] }));
     const index = docs.findIndex(document => url.split('?')[0].endsWith(document.id));
     if (init?.method === 'PUT') {
@@ -216,4 +218,39 @@ it('keeps failed imports in their own tab and closes them without discarding val
   expect(view.error).toBeNull(); expect(view.files).toHaveLength(1);
   await workspace.close(view.pendingTabs[0].id);
   expect(view.pendingTabs).toEqual([]); expect(view.activeId).toBe(ids[0]);
+});
+
+it('keeps independent green marks and saves one-shot manual question answers', async () => {
+  await workspace.open([new File(['a'], 'a.pdf')]);
+  const ranges = [{ page: 1, start: 3, end: 10, text: 'passage' }];
+  workspace.selection('passage', 1, 12, ids[0], ranges); workspace.toggleMark(); await workspace.retrySave();
+  expect(view.files[0].reading.document.state.marks?.[0].sourceRanges).toEqual(ranges);
+  const id = workspace.createAskCard()!;
+  workspace.updateCard(id, { question: 'What does this mean?' }); await workspace.answerCard(id); await workspace.retrySave();
+  expect(view.files[0].reading.document.state.cards[0]).toMatchObject({ mode: 'ask', question: 'What does this mean?', referenceAnswer: 'grounded answer', sourceRanges: ranges });
+  workspace.updateCard(id, { favorite: false }, true); await workspace.retrySave();
+  expect(view.files[0].reading.document.state.marks).toHaveLength(1);
+  workspace.toggleMark(); await workspace.retrySave(); expect(docs[0].state.marks).toEqual([]);
+});
+it('keeps manual answers on their origin and discards late results after closing', async () => {
+  await workspace.open([new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')]); workspace.select(ids[0]);
+  workspace.selection('source text', 1, 12); const id = workspace.createAskCard()!; workspace.updateCard(id, { question: 'Question?' });
+  let finish!: (response: Response) => void; delayedAnswer = () => new Promise(resolve => { finish = resolve; });
+  const answering = workspace.answerCard(id); await vi.waitFor(() => expect(finish).toBeTypeOf('function')); workspace.select(ids[1]);
+  finish(Response.json({ answer: 'Answer for a' })); await answering;
+  expect(view.activeId).toBe(ids[1]); expect(view.files[0].reading.document.state.cards[0].referenceAnswer).toBe('Answer for a'); expect(view.files[1].reading.document.state.cards).toEqual([]);
+  workspace.select(ids[0]); workspace.selection('another source', 1, 4); const second = workspace.createAskCard()!; workspace.updateCard(second, { question: 'Second?' });
+  finish = undefined as unknown as typeof finish;
+  const late = workspace.answerCard(second); await vi.waitFor(() => expect(finish).toBeTypeOf('function')); await workspace.close(ids[0]); finish(Response.json({ answer: 'Too late' })); await late;
+  expect(view.files).toHaveLength(1); expect(view.activeId).toBe(ids[1]);
+});
+it('cancels a pending manual answer before loading the remote state', async () => {
+  await workspace.open([new File(['a'], 'a.pdf')]);
+  workspace.selection('source text', 1, 12); const id = workspace.createAskCard()!; workspace.updateCard(id, { question: 'Question?' });
+  let finish!: (response: Response) => void;
+  delayedAnswer = () => new Promise(resolve => { finish = resolve; });
+  const answering = workspace.answerCard(id); await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+  await workspace.reloadRemote(); expect(view.files[0].answeringId).toBeUndefined();
+  finish(Response.json({ answer: 'Stale answer' })); await answering;
+  expect(view.files[0].reading.document.state.cards[0].referenceAnswer).toBe('');
 });

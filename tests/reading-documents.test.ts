@@ -276,3 +276,24 @@ it('relays bounded video ranges only for an owned snapshot member, and refreshes
   const lastChunk = await getWebVideo('guest:video-owner', imported.document.id, 'wxv_owned', 'bytes=2097152-', undefined, chunkFetcher);
   expect(lastChunk.bytes.length).toBe(16); expect(lastChunk.contentRange).toBe(`bytes 2097152-${large.length - 1}/${large.length}`);
 });
+
+import { answerReadingQuestion } from '../libs/reading/answer.server';
+it('answers only an owned saved manual card, never invents a fallback and refuses follow-ups', async () => {
+  vi.stubEnv('LLM_API_KEY', 'test-only-key');
+  try {
+    const doc = await openReadingDocument('guest:ask', fingerprint, 'ask.txt', 'txt');
+    const manual = { ...card(), mode: 'ask' as const, question: '', referenceAnswer: '' };
+    const draft = await saveReadingDocument('guest:ask', doc.id, 0, { ...doc.state, cards: [manual] }); expect(draft.status).toBe('saved');
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: 'A source-grounded answer.' } }] }));
+    await expect(answerReadingQuestion('guest:other', doc.id, manual.id, undefined, fetcher)).rejects.toThrow('not_found');
+    await expect(answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, fetcher)).rejects.toThrow('invalid_question'); expect(fetcher).not.toHaveBeenCalled();
+    const current = (await getReadingDocument('guest:ask', doc.id))!;
+    await saveReadingDocument('guest:ask', doc.id, current.revision, { ...current.state, cards: [{ ...manual, question: 'What does the evidence show?' }] });
+    await expect(answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, async () => new Response('{}', { status: 500 }))).rejects.toThrow('answer_failed');
+    expect(await answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, fetcher)).toBe('A source-grounded answer.');
+    vi.stubEnv('LLM_API_KEY', ''); vi.stubEnv('OPENAI_API_KEY', ''); await expect(answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, fetcher)).rejects.toThrow('ai_unavailable');
+    const answered = (await getReadingDocument('guest:ask', doc.id))!;
+    await saveReadingDocument('guest:ask', doc.id, answered.revision, { ...answered.state, cards: [{ ...manual, question: 'Question?', referenceAnswer: 'Answered' }] });
+    await expect(answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, fetcher)).rejects.toThrow('already_answered');
+  } finally { vi.unstubAllEnvs(); }
+});

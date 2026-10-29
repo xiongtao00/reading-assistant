@@ -49,12 +49,13 @@ for (const selection of ['body', 'table']) {
     const target = selection === 'body' ? page.locator('[data-paragraph="1"]') : page.locator('table tr').nth(1);
     const paragraph = Number(await target.getAttribute('data-paragraph'));
     await target.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150); // Settle the scroll before dispatching a synthetic selection.
     await target.evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element.querySelector('td:last-child') || element.querySelector('p') || element);
       const selected = window.getSelection()!; selected.removeAllRanges(); selected.addRange(range);
       element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     });
-    await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+    await page.getByRole('menuitem', { name: '被提问' }).click();
     const card = page.getByTestId('reading-card'); await expect(card).toHaveCount(1);
     await card.locator('textarea').fill('旧版本的回答必须保留');
     await card.getByRole('button', { name: '提交答案', exact: true }).click();

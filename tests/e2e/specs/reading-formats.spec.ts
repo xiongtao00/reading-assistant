@@ -30,7 +30,7 @@ async function selectParagraph(page: Page, paragraph = 2, keyboard = false) {
     const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     element.dispatchEvent(keyboard ? new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }) : new MouseEvent('mouseup', { bubbles: true }));
   }, keyboard);
-  await expect(page.locator('.ask-button')).toBeVisible();
+  await expect(page.getByTestId('reading-quiz-action')).toBeVisible();
 }
 async function scrollToParagraph(page: Page, paragraph: number) {
   await page.locator('.text-reader-scroll').evaluate((root, number) => {
@@ -59,7 +59,7 @@ for (const format of ['epub', 'markdown', 'txt'] as const) {
     await expect(page.locator('.pdf-canvas-viewer')).toHaveCount(0);
     await selectParagraph(page, 2, format === 'txt');
     const selected = await page.evaluate(() => window.getSelection()?.toString() || '');
-    await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+    await page.getByRole('menuitem', { name: '被提问' }).click();
     const card = page.getByTestId('reading-card'); await expect(card).toHaveCount(1);
     await card.locator('textarea').fill(`${format} 的回答`);
     await card.getByRole('button', { name: '提交答案', exact: true }).click();
@@ -143,7 +143,7 @@ test('mixed PDF, EPUB, Markdown and TXT keep independent questions and restore a
   await page.getByTestId('reading-file').first().setInputFiles(files);
   await expect(page.getByRole('tab')).toHaveCount(4);
   await expect(page.getByTestId('reading-file').first()).toBeEnabled();
-  await selectParagraph(page); await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+  await selectParagraph(page); await page.getByRole('menuitem', { name: '被提问' }).click();
   await expect(page.getByTestId('reading-card')).toHaveCount(1);
   await page.getByTestId('reading-card').locator('textarea').fill('只属于 TXT 的回答');
   await page.getByRole('tab', { name: 'notes.md' }).click();

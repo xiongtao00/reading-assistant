@@ -47,13 +47,14 @@ for (const paragraph of [2, 6]) {
     }
     const block = page.locator(`[data-paragraph="${paragraph}"]`);
     await block.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(150); // Let the pending scroll event settle before opening the selection menu.
     await block.evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element.querySelector('td:last-child') || element.querySelector('p') || element);
       const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
       element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     });
-    await expect(page.locator('.ask-button')).toBeVisible();
-    await page.getByRole('button', { name: '根据选中内容生成问题' }).click();
+    await expect(page.getByTestId('reading-quiz-action')).toBeVisible();
+    await page.getByRole('menuitem', { name: '被提问' }).click();
     const cards = page.getByTestId('reading-card'); await expect(cards).toHaveCount(2);
     await cards.nth(0).locator('textarea').fill('我的已提交回答');
     await cards.nth(0).getByRole('button', { name: '提交答案', exact: true }).click();

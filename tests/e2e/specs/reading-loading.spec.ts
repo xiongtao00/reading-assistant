@@ -170,3 +170,28 @@ for (const submit of ['Enter', 'confirm'] as const) test(`address without protoc
   if (submit === 'Enter') await input.press('Enter'); else await page.locator('.reading-web-dialog').getByRole('button', { name: '确认', exact: true }).click();
   await expect(page.locator('.text-reader-document h1')).toHaveText('Completed address'); expect(requested).toBe(url);
 });
+
+import { readFileSync } from 'node:fs';
+test('WeChat videos survive extraction, play inside the reader and retry failures', async ({ page }) => {
+  const url = 'https://mp.weixin.qq.com/s/video', clip = readFileSync('tests/e2e/fixtures/reading-video.mp4');
+  const html = '<html><body><h1 id="activity-name">视频文章</h1><div id="js_content"><p>文章包含可播放视频和表格内视频，正文仍可正常阅读和提问，原网页脚本不得进入阅读器执行。</p><iframe class="video_iframe" data-mpvid="wxv_test"></iframe><table><tr><td>对比视频<iframe class="video_iframe" data-mpvid="wxv_table"></iframe></td></tr></table><script>window.__videoInjected=true</script></div></body></html>';
+  await page.route('**/api/reading/web', route => route.fulfill({ json: snapshotResponse(html, url) }));
+  let mediaRequests = 0;
+  await page.route('**/api/reading/documents/*/videos/*', route => {
+    mediaRequests++;
+    return mediaRequests === 1 ? route.fulfill({ status: 422, json: { code: 'fetch_failed' } }) : route.fulfill({ status: 206, headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-range': `bytes 0-${clip.length - 1}/${clip.length}` }, body: clip });
+  });
+  await page.goto('/zh-CN'); await startWeb(page, url);
+  await expect(page.getByTestId('reading-video')).toHaveCount(2);
+  await expect(page.locator('.text-reader-document iframe')).toHaveCount(0);
+  expect(mediaRequests).toBe(0);
+  await page.getByRole('button', { name: '播放视频', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: '重试播放', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '重试播放', exact: true }).click();
+  const video = page.locator('video'); await expect.poll(() => video.evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2);
+  await video.evaluate(video => video.play()); await expect.poll(() => video.evaluate(video => video.currentTime)).toBeGreaterThan(.1);
+  await video.evaluate(video => { video.currentTime = 1; }); await expect.poll(() => video.evaluate(video => video.currentTime)).toBeGreaterThanOrEqual(1);
+  expect(await page.evaluate(() => (window as unknown as { __videoInjected?: boolean }).__videoInjected)).toBeUndefined();
+  await page.getByRole('tab', { selected: true }).locator('..').locator('.reading-tab-close').click();
+  await expect(page.locator('video')).toHaveCount(0);
+});

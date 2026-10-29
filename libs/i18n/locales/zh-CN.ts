@@ -103,6 +103,10 @@ export const zhCN: Locale = {
     "account": "阅读记录保存在当前账号下。",
     "restored": "已恢复上次阅读记录",
     "viewerLabel": "PDF 阅读器，共 {count} 页",
+    videoPlay: "播放视频",
+    videoRetry: "重试播放",
+    videoLabel: "文章视频",
+    videoFailed: "视频暂时无法播放，请重试或刷新网页；来源网站也可能限制播放。",
     "markerSymbol": "Q",
     "markerTitle": "打开问答卡片"
 },

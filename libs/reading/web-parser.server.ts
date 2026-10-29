@@ -40,6 +40,18 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
   }
   if (document.querySelectorAll('*').length > 60000) throw new ReadingWebError('web_too_large');
   const imageBaseUrl = recoveredMarkdown?.imageBase || baseUrl;
+  if (wechat) for (const frame of document.querySelectorAll('iframe.video_iframe, mp-video')) {
+    const id = frame.getAttribute('data-mpvid') || frame.getAttribute('vid') || '';
+    if (!/^wxv_[\w-]{1,80}$/.test(id)) continue;
+    const placeholder = document.createElement('div'); placeholder.setAttribute('data-reading-video', id);
+    const ratio = Number(frame.getAttribute('data-ratio'));
+    placeholder.setAttribute('data-video-ratio', String(ratio > .1 && ratio < 10 ? 1 / ratio : 16 / 9));
+    try {
+      const cover = frame.getAttribute('data-cover');
+      if (cover) { const img = document.createElement('img'); img.setAttribute('src', decodeURIComponent(cover)); placeholder.appendChild(img); }
+    } catch { /* A missing cover does not prevent video playback. */ }
+    frame.replaceWith(placeholder);
+  }
   // Preserve TeX before removing scripts, SVG renderings and hidden accessibility copies.
   for (const node of document.querySelectorAll('math-renderer, .katex, script[type^="math/tex"], math, mjx-container')) {
     if (!node.parentNode || node.closest('[data-reading-math]')) continue;
@@ -104,6 +116,10 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
     if (element.tagName === 'IMG') return '';
     return [...node.childNodes].map(visibleText).join('');
   };
+  const video = (element: Element) => {
+    const cover = element.querySelector('img');
+    return { provider: 'wechat' as const, id: element.getAttribute('data-reading-video')!, aspectRatio: Number(element.getAttribute('data-video-ratio')) || 16 / 9, ...(cover ? { poster: image(cover) } : {}) };
+  };
   let tableIndex = 0;
   function table(element: Element) {
     const id = `web-table-${++tableIndex}`;
@@ -112,7 +128,8 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
         text: clean(visibleText(cell)), header: cell.tagName === 'TH',
         colSpan: Math.min(1000, Math.max(1, Number.parseInt(cell.getAttribute('colspan') || '1') || 1)),
         rowSpan: Math.min(1000, Math.max(1, Number.parseInt(cell.getAttribute('rowspan') || '1') || 1)),
-        images: [...cell.querySelectorAll('img')].map(image).filter((value): value is NonNullable<typeof value> => !!value),
+        videos: wechat ? [...cell.querySelectorAll('[data-reading-video]')].map(video) : [],
+        images: [...cell.querySelectorAll('img')].filter(img => !img.closest('[data-reading-video]')).map(image).filter((value): value is NonNullable<typeof value> => !!value),
       }));
       if (cells.length) blocks.push({ id: '', text: cells.map(cell => cell.text).join('\t'), kind: 'paragraph', table: { id, cells } });
     }
@@ -123,6 +140,9 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
     const element = node as Element, tag = element.tagName;
     if (['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH','NOSCRIPT'].includes(tag)) return;
     if (element.hasAttribute('data-reading-math')) { const text = clean(visibleText(element)); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
+    if (wechat && element.hasAttribute('data-reading-video')) {
+      blocks.push({ id: '', kind: 'video', text: '', video: video(element) }); return;
+    }
     if (tag === 'TABLE') { table(element); return; }
     if (tag === 'IMG') { const picture = image(element); if (picture) blocks.push({ id: '', kind: 'image', text: '', image: picture }); return; }
     if (/^H[1-6]$/.test(tag) || ['P','PRE','LI','BLOCKQUOTE','FIGCAPTION'].includes(tag)) {
@@ -131,7 +151,7 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
       const headingLink = /^H/.test(tag) ? element.querySelector('a[href]')?.getAttribute('href') : undefined;
       let link: string | undefined; if (headingLink && !headingLink.startsWith('#')) try { link = normalizeWebUrl(new URL(headingLink, baseUrl).href); } catch {}
       const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(links.length ? { links: links.map(item => ({ ...item, start: clean(pending.slice(0, item.start) + 'x').length - 1 + (tag === 'LI' ? 2 : 0), end: clean(pending.slice(0, item.end)).length + (tag === 'LI' ? 2 : 0) })) } : {}), ...(/^H/.test(tag) ? { level: Number(tag[1]), ...(link ? { link } : {}) } : {}) }); pending = ''; links = []; };
-      const inline = (child: Node) => { if ((child as Element).tagName === 'IMG') { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else {
+      const inline = (child: Node) => { if ((child as Element).tagName === 'IMG' || (child as Element).hasAttribute?.('data-reading-video')) { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else {
         const start = pending.length;
         for (const item of child.childNodes) inline(item);
         if ((child as Element).tagName === 'A' && !/^H/.test(tag) && tag !== 'PRE' && pending.length > start) {

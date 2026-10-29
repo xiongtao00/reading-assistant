@@ -7,6 +7,7 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { MathText } from './math-text';
 import { ReaderOutline } from './reader-outline';
+import { ReaderVideo } from './reader-video';
 import { ReaderImage } from './reader-image';
 import { zoomTextAtPoint } from './text-zoom';
 import { attachReaderZoomGestures, type ReaderZoomPoint } from './reader-gestures';
@@ -15,6 +16,7 @@ import { useTranslation } from '@/hooks/use-translation';
 
 type Marker = { page: number; index: number; active: boolean; open?: boolean };
 type Props = {
+  documentId: string;
   highlights?: SourceHighlight[];
   content: ReadableContent; currentPage: number; scale: number;
   onOpenLink?: (url: string) => void;
@@ -23,11 +25,12 @@ type Props = {
   onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void;
   markers: Marker[]; onMarkerClick: (index: number) => void;
 };
-const BlockContent = memo(function BlockContent({ block, urls, basePath }: { block: ReadingBlock; urls: Record<string, string>; basePath?: string }) {
+const BlockContent = memo(function BlockContent({ block, urls, basePath, documentId }: { block: ReadingBlock; urls: Record<string, string>; basePath?: string; documentId: string }) {
   if (block.markdown) return <ReactMarkdown skipHtml remarkPlugins={[remarkMath]} rehypePlugins={[[rehypeKatex, { trust: false, throwOnError: false, maxExpand: 1000, maxSize: 20 }]]} urlTransform={(url, key, node) => node.tagName === 'img' ? url : defaultUrlTransform(url)} components={{
     img: ({ src, alt }) => <ReaderImage image={{ src: typeof src === 'string' ? src : '', alt: alt || '' }} urls={urls} basePath={basePath}/>,
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>,
   }}>{block.markdown}</ReactMarkdown>;
+  if (block.video) return <ReaderVideo video={block.video} documentId={documentId} urls={urls}/>;
   if (block.image) return <ReaderImage image={block.image} urls={urls}/>;
   if (block.kind === 'heading') return createElement(`h${Math.min(6, Math.max(1, block.level || 2))}`, null, block.link ? <a href={defaultUrlTransform(block.link)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MathText text={block.text}/></a> : <MathText text={block.text}/>);
   if (block.kind === 'code') return <pre><code>{block.text}</code></pre>;
@@ -44,7 +47,7 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath }: { blo
   return <p><MathText text={block.text}/></p>;
 });
 
-export function TextViewer({ highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
+export function TextViewer({ documentId, highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const host = useRef<HTMLDivElement>(null);
   useSourceHighlights(host, highlights, '[data-paragraph]');
@@ -171,11 +174,11 @@ export function TextViewer({ highlights = [], content, currentPage, scale, onOpe
             const rows: ReadingBlock[] = [];
             for (let i = index; i < content.blocks.length && content.blocks[i].table?.id === block.table.id; i++) rows.push(content.blocks[i]);
             return <div key={block.id} className="text-reader-table"><table><tbody>{rows.map(row => <tr key={row.id} id={`reading-paragraph-${row.id}`} data-paragraph={row.paragraph} data-testid="reading-paragraph" className={highlighted === row.paragraph ? 'source-highlight' : undefined}>
-              {row.table!.cells.map((cell, i) => createElement(cell.header ? 'th' : 'td', { key: i, colSpan: cell.colSpan, rowSpan: cell.rowSpan }, <MathText text={cell.text}/>, cell.images?.map((image, index) => <ReaderImage key={index} image={image} urls={assetUrls}/>), i === 0 ? markerButtons(row) : null))}
+              {row.table!.cells.map((cell, i) => createElement(cell.header ? 'th' : 'td', { key: i, colSpan: cell.colSpan, rowSpan: cell.rowSpan }, <MathText text={cell.text}/>, cell.images?.map((image, index) => <ReaderImage key={index} image={image} urls={assetUrls}/>), cell.videos?.map((video, index) => <ReaderVideo key={`video-${index}`} video={video} documentId={documentId} urls={assetUrls}/>), i === 0 ? markerButtons(row) : null))}
             </tr>)}</tbody></table></div>;
           }
           return <section key={block.id} id={`reading-paragraph-${block.id}`} data-paragraph={block.paragraph} data-testid={block.paragraph ? "reading-paragraph" : "reading-image-block"} className={`text-reader-block${highlighted === block.paragraph ? ' source-highlight' : ''}`}>
-            <BlockContent block={block} urls={assetUrls} basePath={content.basePath}/>{markerButtons(block)}
+            <BlockContent documentId={documentId} block={block} urls={assetUrls} basePath={content.basePath}/>{markerButtons(block)}
           </section>;
         })}
       </article></div>

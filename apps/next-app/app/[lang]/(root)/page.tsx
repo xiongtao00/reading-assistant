@@ -150,7 +150,7 @@ export default function Home() {
           onScaleChange={onScaleChange} onPageChange={onPageChange}
           onTextSelect={(value, page, top, ranges) => manager.current?.selection(value, page, top, file?.id, ranges)}
           markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
-          onMarkerClick={markerClick}/> : file?.content ? <TextViewer highlights={cards.filter(card => card.favorite).flatMap(card => card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }])} key={reading.document.id} onOpenLink={file.web ? url => { void openWeb(url); } : undefined} content={file.content} currentPage={currentPage} scale={scale}
+          onMarkerClick={markerClick}/> : file?.content ? <TextViewer documentId={reading.document.id} highlights={cards.filter(card => card.favorite).flatMap(card => card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }])} key={reading.document.id} onOpenLink={file.web ? url => { void openWeb(url); } : undefined} content={file.content} currentPage={currentPage} scale={scale}
             pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
             onTextSelect={(value, paragraph, top, ranges) => manager.current?.selection(value, paragraph, top, file.id, ranges)}
             markers={cards.map((card, index) => ({ page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null

@@ -241,3 +241,38 @@ it('archives large animated GIFs without flattening frames or dropping later ima
     expect(saved?.type).toBe('image/gif'); expect(fileFingerprint(saved!.bytes)).toBe(fileFingerprint(gifs[i]));
   }
 });
+
+import { getWebVideo } from '../libs/reading/web-service.server';
+import { ReadingWebError } from '../libs/reading/web-network.server';
+it('relays bounded video ranges only for an owned snapshot member, and refreshes stale media URLs', async () => {
+  const url = 'https://mp.weixin.qq.com/s/video-test';
+  const html = `<html><body><h1 id="activity-name">Video example</h1><div id="js_content"><p>A complete article with sufficient text to exercise owned video playback and the source refresh workflow.</p><iframe class="video_iframe" data-mpvid="wxv_owned"></iframe></div><script>var data={video_id:'wxv_owned',mp_video_trans_info:[{url:'https://mpvideo.qpic.cn/clip.mp4?time=1'}]}</script></body></html>`;
+  const bytes = new Uint8Array([0,1,2,3,4,5,6,7]); let sourceCount = 0, stale = false, unsafe = false;
+  const fetcher = vi.fn(async (target: string, options: { range?: string; referer?: string; maxBytes: number }) => {
+    if (target === url) { sourceCount++; return { url, bytes: new TextEncoder().encode(html), contentType: 'text/html' }; }
+    if (stale) { stale = false; throw new ReadingWebError('access_restricted'); }
+    expect(options.referer).toBe('https://mp.weixin.qq.com/'); expect(options.maxBytes).toBe(2 * 1024 * 1024);
+    expect(options.range).toBe('bytes=2-5');
+    return { url: target, bytes: bytes.slice(2,6), contentType: unsafe ? 'text/html' : 'video/mp4', contentRange: 'bytes 2-5/8', status: 206 };
+  });
+  const imported = await importWebPage('guest:video-owner', { url }, fetcher);
+  const get = () => getWebVideo('guest:video-owner', imported.document.id, 'wxv_owned', 'bytes=2-5', undefined, fetcher);
+  expect((await get()).bytes).toEqual(bytes.slice(2,6)); expect(sourceCount).toBe(2);
+  await get(); expect(sourceCount).toBe(2);
+  await expect(getWebVideo('guest:another', imported.document.id, 'wxv_owned', null, undefined, fetcher)).rejects.toThrow('not_found');
+  await expect(getWebVideo('guest:video-owner', imported.document.id, 'wxv_missing', null, undefined, fetcher)).rejects.toThrow('not_found');
+  await expect(getWebVideo('guest:video-owner', imported.document.id, 'wxv_owned', 'bytes=-1', undefined, fetcher)).rejects.toThrow('invalid_url');
+  stale = true; await get(); expect(sourceCount).toBe(3);
+  unsafe = true; await expect(get()).rejects.toThrow('unsupported_web');
+  const large = new Uint8Array(2 * 1024 * 1024 + 16);
+  const chunkFetcher = async (target: string, options: { range?: string; maxBytes: number }) => {
+    if (target === url) return { url, bytes: new TextEncoder().encode(html), contentType: 'text/html' };
+    const match = /^bytes=(\d+)-(\d+)$/.exec(options.range!)!;
+    const from = Number(match[1]), to = Math.min(Number(match[2]), large.length - 1);
+    return { url: target, bytes: large.slice(from, to + 1), contentType: 'video/mp4', status: 206, contentRange: `bytes ${from}-${to}/${large.length}` };
+  };
+  const firstChunk = await getWebVideo('guest:video-owner', imported.document.id, 'wxv_owned', 'bytes=0-', undefined, chunkFetcher);
+  expect(firstChunk.bytes.length).toBe(2 * 1024 * 1024);
+  const lastChunk = await getWebVideo('guest:video-owner', imported.document.id, 'wxv_owned', 'bytes=2097152-', undefined, chunkFetcher);
+  expect(lastChunk.bytes.length).toBe(16); expect(lastChunk.contentRange).toBe(`bytes 2097152-${large.length - 1}/${large.length}`);
+});

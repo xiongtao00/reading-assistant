@@ -103,6 +103,10 @@ export const en: Locale = {
     "account": "Records are saved to your account.",
     "restored": "Previous reading record restored",
     "viewerLabel": "PDF reader, {count} pages",
+    videoPlay: "Play video",
+    videoRetry: "Retry video",
+    videoLabel: "Video",
+    videoFailed: "Video is temporarily unavailable. Retry or refresh the article; the source may restrict playback.",
     "markerSymbol": "Q",
     "markerTitle": "Open question card"
 },

@@ -20,8 +20,8 @@ export function normalizeWebUrl(input: string): string {
 export function isPublicAddress(address: string) {
   try { return ipaddr.process(address).range() === 'unicast'; } catch { return false; }
 }
-export type PublicResponse = { bytes: Uint8Array; url: string; contentType: string };
-export async function fetchPublicUrl(input: string, options: { maxBytes: number; timeoutMs?: number; signal?: AbortSignal }): Promise<PublicResponse> {
+export type PublicResponse = { bytes: Uint8Array; url: string; contentType: string; status?: number; contentRange?: string };
+export async function fetchPublicUrl(input: string, options: { maxBytes: number; timeoutMs?: number; signal?: AbortSignal; range?: string; referer?: string }): Promise<PublicResponse> {
   let current = normalizeWebUrl(input);
   const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? readingConfig.web.requestTimeoutMs)]) : AbortSignal.timeout(options.timeoutMs ?? readingConfig.web.requestTimeoutMs);
   try {
@@ -35,11 +35,11 @@ export async function fetchPublicUrl(input: string, options: { maxBytes: number;
       ]);
       if (!addresses.length || addresses.some(item => !isPublicAddress(item.address))) throw new ReadingWebError('blocked_url');
       const pinned = addresses.find(address => address.family === 4) || addresses[0];
-      const response = await new Promise<{ bytes: Uint8Array; location?: string; contentType: string; status: number }>((resolve, reject) => {
+      const response = await new Promise<{ bytes: Uint8Array; location?: string; contentType: string; status: number; contentRange?: string }>((resolve, reject) => {
         const request = (url.protocol === 'https:' ? https : http).request(url, {
           method: 'GET', agent: false, signal, family: pinned.family,
           lookup: (_hostname, _options, callback) => callback(null, pinned.address, pinned.family),
-          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', Accept: 'text/html,application/xhtml+xml,image/*;q=0.8', 'Accept-Encoding': 'identity' },
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36', 'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', Accept: 'text/html,application/xhtml+xml,image/*;q=0.8', 'Accept-Encoding': 'identity', ...(options.range ? { Range: options.range } : {}), ...(options.referer && hostname === 'mpvideo.qpic.cn' ? { Referer: options.referer } : {}) },
         }, response => {
           const status = response.statusCode || 0, location = response.headers.location;
           if ([301, 302, 303, 307, 308].includes(status) && location) { response.destroy(); resolve({ bytes: new Uint8Array(), location, contentType: '', status }); return; }
@@ -54,12 +54,12 @@ export async function fetchPublicUrl(input: string, options: { maxBytes: number;
           response.on('error', error => { if (decoder) decoder.destroy(error); reject(error); });
           stream.on('data', (chunk: Buffer) => { size += chunk.length; if (size > options.maxBytes) { stream.destroy(new ReadingWebError('web_too_large')); response.destroy(); } else chunks.push(chunk); });
           stream.on('error', error => { response.destroy(); reject(error); });
-          stream.on('end', () => resolve({ bytes: Buffer.concat(chunks), contentType: response.headers['content-type'] || '', status }));
+          stream.on('end', () => resolve({ bytes: Buffer.concat(chunks), contentType: response.headers['content-type'] || '', status, contentRange: response.headers['content-range'] }));
         });
         request.on('error', reject); request.end();
       });
       if (response.location) { current = normalizeWebUrl(new URL(response.location, current).href); continue; }
-      return { bytes: response.bytes, url: current, contentType: response.contentType };
+      return { bytes: response.bytes, url: current, contentType: response.contentType, status: response.status, contentRange: response.contentRange };
     }
     throw new ReadingWebError('fetch_failed');
   } catch (error) {

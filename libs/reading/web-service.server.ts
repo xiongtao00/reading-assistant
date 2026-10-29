@@ -1,3 +1,4 @@
+import { readWechatVideoSources } from './web-video.server';
 import { completeWebUrl } from './web-url';
 import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
@@ -117,4 +118,50 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
     await db.insert(readingWebPage).values({ documentId: document.id, url, fetchedAt: snapshot.source.kind === 'web' ? snapshot.source.fetchedAt : snapshot.createdAt, checkedAt: new Date().toISOString() }).onConflictDoUpdate({ target: readingWebPage.documentId, set: { checkedAt: new Date().toISOString() } });
     return { document: (await getReadingDocument(ownerId, document.id))!, snapshot, versions: await listWebVersions(ownerId, document.id), unchanged: previous?.documentId === document.id };
   } finally { inFlight.delete(ownerId); }
+}
+
+const videoUrls = new Map<string, { url: string; expires: number }>();
+const videoRequests = new Map<string, number>();
+/** Bounded range relay: signed CDN URLs remain transient and never enter immutable snapshots. */
+export async function getWebVideo(ownerId: string, documentId: string, videoId: string, rangeHeader: string | null, signal?: AbortSignal, fetcher = fetchPublicUrl) {
+  const snapshot = await getReadingImport(ownerId, documentId);
+  if (!snapshot || snapshot.source.kind !== 'web' || new URL(snapshot.source.finalUrl).hostname !== 'mp.weixin.qq.com' || !snapshot.content.blocks.some(block => block.video?.id === videoId || block.table?.cells.some(cell => cell.videos?.some(video => video.id === videoId)))) throw new ReadingWebError('not_found');
+  const match = rangeHeader === null ? null : /^bytes=(\d+)-(\d*)$/.exec(rangeHeader);
+  if (rangeHeader !== null && !match) throw new ReadingWebError('invalid_url');
+  const start = Number(match?.[1] || 0), requestedEnd = match?.[2] ? Number(match[2]) : Infinity;
+  if (!Number.isSafeInteger(start) || start < 0 || start > 2 ** 40 || requestedEnd < start || (requestedEnd !== Infinity && !Number.isSafeInteger(requestedEnd))) throw new ReadingWebError('invalid_url');
+  const chunkBytes = readingConfig.web.videoChunkBytes, end = Math.min(requestedEnd, start + chunkBytes - 1);
+  if ((videoRequests.get(ownerId) || 0) >= readingConfig.web.maxVideoRequestsPerOwner || [...videoRequests.values()].reduce((a, b) => a + b, 0) >= readingConfig.web.maxVideoRequests) throw new ReadingWebError('web_busy');
+  videoRequests.set(ownerId, (videoRequests.get(ownerId) || 0) + 1);
+  const key = `${ownerId}:${documentId}:${videoId}`;
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      signal?.throwIfAborted();
+      let cached = videoUrls.get(key);
+      if (!cached || cached.expires < Date.now()) {
+        const page = await fetcher(snapshot.source.url, { maxBytes: readingConfig.web.maxHtmlBytes, signal });
+        if (new URL(page.url).hostname !== 'mp.weixin.qq.com') throw new ReadingWebError('unsupported_web');
+        const html = decodeHtml(page);
+        // Also applies the normal article/verification checks before accepting new metadata.
+        extractWebArticle(html, page.url);
+        const url = readWechatVideoSources(html).get(videoId);
+        if (!url) throw new ReadingWebError('unsupported_web');
+        cached = { url, expires: Date.now() + readingConfig.web.videoUrlCacheMs };
+        if (videoUrls.size >= readingConfig.web.maxVideoUrlCache) videoUrls.delete(videoUrls.keys().next().value!);
+        videoUrls.set(key, cached);
+      }
+      try {
+        const media = await fetcher(cached.url, { maxBytes: chunkBytes, signal, range: `bytes=${start}-${end}`, referer: 'https://mp.weixin.qq.com/' });
+        if (!/^video\/mp4(?:;|$)/i.test(media.contentType)) throw new ReadingWebError('unsupported_web');
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(media.contentRange || '');
+        if (range && Number.isSafeInteger(Number(range[3])) && Number(range[1]) === start && Number(range[2]) <= end && Number(range[2]) - start + 1 === media.bytes.length && Number(range[3]) > Number(range[2])) return { bytes: media.bytes, contentRange: media.contentRange, status: 206 };
+        if (start === 0 && media.status === 200) return { bytes: media.bytes, contentRange: undefined, status: 200 };
+        throw new ReadingWebError('unsupported_web');
+      } catch (error) {
+        videoUrls.delete(key);
+        if (attempt || !(error instanceof ReadingWebError) || !['access_restricted', 'fetch_failed'].includes(error.code)) throw error;
+      }
+    }
+    throw new ReadingWebError('fetch_failed');
+  } finally { const count = (videoRequests.get(ownerId) || 1) - 1; if (count) videoRequests.set(ownerId, count); else videoRequests.delete(ownerId); }
 }

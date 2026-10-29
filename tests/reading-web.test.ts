@@ -137,3 +137,12 @@ it('rejects verification pages rather than saving a challenge as an article', ()
     expect(() => extractWebArticle('<html><body><h1>环境异常</h1><p>当前环境异常，完成验证后即可继续访问。</p></body></html>', url)).toThrow('access_restricted');
   }
 });
+
+it('preserves WeChat video placeholders and table-cell videos without arbitrary iframes', () => {
+  const html = `<html><body><h1 id="activity-name">Video article</h1><div id="js_content"><p>Enough article text to preserve a complete and readable explanation of this embedded video example.</p><iframe class="video_iframe" data-mpvid="wxv_example1" data-ratio="0.5625" data-cover="https%3A%2F%2Fexample.com%2Fcover.png"></iframe><iframe src="https://evil.example/"></iframe><table><tr><td>Video comparison<iframe class="video_iframe" data-mpvid="wxv_example2"></iframe></td></tr></table></div></body></html>`;
+  const { content, images } = extractWebArticle(html, 'https://mp.weixin.qq.com/s/example');
+  expect(content.blocks.find(block => block.video)?.video).toMatchObject({ id: 'wxv_example1', aspectRatio: 16 / 9 });
+  expect(content.blocks.find(block => block.table)?.table?.cells[0].videos?.[0].id).toBe('wxv_example2');
+  expect(images.map(image => image.url)).toContain('https://example.com/cover.png');
+  expect(JSON.stringify(content)).not.toContain('evil.example');
+});

@@ -17,16 +17,16 @@ async function open(page: Page, url: string) {
   await expect(page.getByRole('button', { name: '打开网页', exact: true })).toBeEnabled(); return data;
 }
 async function webMenu(page: Page) {
-  const menu = page.getByTestId('reading-web-menu');
-  if (await menu.getAttribute('open') === null) await menu.locator('summary').click();
+  const menu = page.getByRole('dialog', { name: '网页选项', exact: true });
+  if (!await menu.isVisible()) await page.getByRole('tab', { selected: true }).click({ button: 'right' });
+  await expect(menu).toBeVisible();
 }
 async function selectVersion(page: Page, id: string) {
   await webMenu(page); await page.getByTestId('reading-web-versions').selectOption(id);
 }
 async function refetch(page: Page) {
-  await webMenu(page);
   const response = page.waitForResponse(response => response.url().endsWith('/api/reading/web'));
-  await page.getByRole('button', { name: '重新抓取', exact: true }).click();
+  await page.getByRole('tab', { selected: true }).locator('..').getByTestId('reading-tab-refresh').click();
   const result = await response; expect(result.ok()).toBeTruthy(); const data = await result.json();
   await expect(status(page)).toHaveAttribute('data-document-id', data.document.id);
   await expect(page.getByRole('button', { name: '打开网页', exact: true })).toBeEnabled(); return data;
@@ -39,7 +39,9 @@ for (const selection of ['body', 'table']) {
     await page.goto('/zh-CN'); const first = await open(page, url);
     expect(first.snapshot.source).toMatchObject({ kind: 'web', url, finalUrl: url });
     expect(first.snapshot.resources).toHaveLength(1);
+    await webMenu(page);
     await expect(page.getByTestId('reading-web-source')).toContainText(articleKey);
+    await page.keyboard.press('Escape');
     await expect(page.locator('.text-reader-document')).not.toContainText('Navigation links should disappear');
     const image = page.locator('.text-reader-document img');
     await image.scrollIntoViewIfNeeded(); await expect.poll(() => image.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -66,11 +68,14 @@ for (const selection of ['body', 'table']) {
     expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
     await expect(status(page)).toHaveAttribute('data-status', 'saved');
     const unchanged = await refetch(page); expect(unchanged.document.id).toBe(first.document.id);
+    await webMenu(page);
     await expect(page.getByTestId('reading-web-source')).toContainText('内容未变化');
+    await page.keyboard.press('Escape');
     await sourceState(page.request, { key: articleKey, version: 2 });
     const second = await refetch(page); expect(second.document.id).not.toBe(first.document.id);
     await expect(page.getByRole('tab')).toHaveCount(2); await expect(card).toHaveCount(0);
     expect(second.snapshot.source.previousDocumentId).toBe(first.document.id);
+    await webMenu(page);
     await expect(page.getByTestId('reading-web-versions').locator('option')).toHaveCount(2);
     await selectVersion(page, first.document.id);
     await expect(card.locator('textarea')).toHaveValue('旧版本的回答必须保留');
@@ -87,10 +92,9 @@ for (const selection of ['body', 'table']) {
     expect((await stats(page.request, articleKey)).count).toBe(beforeHistory.count);
     const reopened = await open(page, url); expect(reopened.document.id).toBe(second.document.id);
     expect((await stats(page.request, articleKey)).count).toBe(beforeHistory.count);
-    await webMenu(page);
     const failed = page.waitForResponse(response => response.url().endsWith('/api/reading/web'));
-    await page.getByRole('button', { name: '重新抓取', exact: true }).click(); expect((await failed).status()).toBe(422);
-    await expect(page.locator('.qa-pane').getByRole('alert')).toContainText('网页抓取失败');
+    await page.getByRole('tab', { selected: true }).locator('..').getByTestId('reading-tab-refresh').click(); expect((await failed).status()).toBe(422);
+    await expect(page.locator('.pdf-pane').getByRole('alert')).toContainText('网页抓取失败');
     await expect(status(page)).toHaveAttribute('data-document-id', second.document.id);
     expect(directRequests).toEqual([]);
     const requestHeaders = await stats(page.request, articleKey);
@@ -134,6 +138,8 @@ test('web snapshots restore from the server in a new browser and coexist with lo
   await expect(page.getByTestId('reading-file').first()).toBeEnabled();
   await page.getByTestId('reading-file').first().setInputFiles({ name: 'local.txt', mimeType: 'text/plain', buffer: readingTxt(`Local ${Date.now()}`) });
   await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await expect(page.getByTestId('reading-load-panel')).toHaveCount(0);
   await page.reload(); await expect(page.getByRole('tab', { name: 'local.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
   await sourceState(page.request, { key: articleKey, offline: true });
   const before = await stats(page.request, articleKey);
@@ -184,7 +190,8 @@ test('web: formulas, compact tabs and pointer anchored zoom', async ({ page }) =
   await webMenu(page);
   await expect(page.getByTestId('reading-web-source')).toBeVisible();
   expect(await page.locator('.text-reader-scroll').boundingBox()).toEqual(beforeMenu);
-  await page.getByTestId('reading-web-menu').locator('summary').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.reading-web-menu')).toHaveCount(0);
   await expect(page.getByTestId('reading-web-source')).not.toBeVisible();
   await expect(page.locator('.text-reader-document .katex')).toHaveCount(2);
   await expect(page.locator('.text-reader-document')).not.toContainText('duplicate formula');
@@ -235,12 +242,90 @@ for (const existingFile of [false, true]) {
       await expect(page.locator('.qa-pane .loading-line')).toHaveCount(0);
       await expect(page.locator('.qa-pane')).not.toContainText('正在');
       await expect(page.locator('.selection-empty')).toBeVisible();
-      if (existingFile) { await expect(page.getByRole('tab')).toHaveCount(1); await expect(page.locator('.text-reader-document')).toContainText('Quiet'); }
+      await expect(page.getByRole('tab')).toHaveCount(existingFile ? 2 : 1);
+      await expect(page.getByTestId('reading-load-panel')).toHaveAttribute('data-state', 'loading');
+      if (existingFile) { await page.getByRole('tab', { name: 'quiet.txt', exact: true }).click(); await expect(page.locator('.text-reader-document')).toContainText('Quiet'); }
     } finally { release(); }
     expect((await completed).ok()).toBeTruthy();
     await expect(page.getByRole('tab')).toHaveCount(existingFile ? 2 : 1);
     await expect(page.getByRole('button', { name: '打开网页', exact: true })).toBeEnabled();
+    if (existingFile) await page.getByRole('tab', { name: 'Article version 1', exact: true }).click();
     await expect(page.locator('.text-reader-toolbar')).toHaveCount(0);
     await expect(page.getByTestId('reading-web-source')).not.toBeVisible();
+  });
+}
+
+test('web tab refresh is on the left, works in the background, and keeps page options on the tab', async ({ page }) => {
+  const articleKey = key(); await page.goto('/zh-CN');
+  const first = await open(page, `https://article.reading.test/article?case=${articleKey}`);
+  const tab = page.getByRole('tab', { name: 'Article version 1', exact: true });
+  const refresh = tab.locator('..').getByTestId('reading-tab-refresh');
+  expect((await refresh.boundingBox())!.x).toBeLessThan((await tab.boundingBox())!.x);
+  await expect(page.locator('.reading-web-menu')).toHaveCount(0);
+  await tab.press('Shift+F10');
+  await expect(page.getByRole('dialog', { name: '网页选项', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'background.txt', mimeType: 'text/plain', buffer: readingTxt(`Background ${Date.now()}`) });
+  await expect(page.getByRole('tab', { name: 'background.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await sourceState(page.request, { key: articleKey, version: 2 });
+  let release!: () => void, arrived!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const requested = new Promise<void>(resolve => { arrived = resolve; });
+  await page.route('**/api/reading/web', async route => { arrived(); await pending; await route.continue(); });
+  const completed = page.waitForResponse(response => response.url().endsWith('/api/reading/web'));
+  await refresh.click(); await requested;
+  try {
+    await expect(refresh).toBeEnabled(); await expect(refresh).toHaveAttribute('aria-label', '停止加载'); await expect(refresh.locator('..').locator('.reading-tab-spinner')).toHaveCount(1);
+    await expect(page.locator('.qa-pane .loading-line')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'background.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  } finally { release(); }
+  const result = await completed; expect(result.ok()).toBeTruthy(); const data = await result.json();
+  expect(data.document.id).not.toBe(first.document.id);
+  await expect(page.getByRole('tab', { name: 'background.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Article version 2', exact: true })).toHaveAttribute('aria-selected', 'false');
+  await page.getByRole('tab', { name: 'Article version 2', exact: true }).click();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await selectVersion(page, first.document.id);
+  await expect(status(page)).toHaveAttribute('data-document-id', first.document.id);
+});
+
+for (const outcome of ['new', 'unchanged', 'failed'] as const) {
+  test(`switching tabs during ${outcome} web refresh keeps the user's current tab`, async ({ page }) => {
+    const articleKey = key(); await page.goto('/zh-CN');
+    await open(page, `https://article.reading.test/article?case=${articleKey}`);
+    await page.getByTestId('reading-file').first().setInputFiles({ name: 'keep-reading.txt', mimeType: 'text/plain', buffer: readingTxt(`Keep reading ${Date.now()}`) });
+    const local = page.getByRole('tab', { name: 'keep-reading.txt', exact: true }); await expect(local).toHaveAttribute('aria-selected', 'true');
+    const web = page.getByRole('tab', { name: 'Article version 1', exact: true }); await web.click();
+    if (outcome === 'new') await sourceState(page.request, { key: articleKey, version: 2 });
+    if (outcome === 'failed') await sourceState(page.request, { key: articleKey, offline: true });
+    let release!: () => void, arrived!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const requested = new Promise<void>(resolve => { arrived = resolve; });
+    await page.route('**/api/reading/web', async route => { arrived(); await hold; await route.continue(); });
+    const response = page.waitForResponse(response => response.url().endsWith('/api/reading/web'));
+    const refresh = web.locator('..').getByTestId('reading-tab-refresh'); await refresh.click(); await requested;
+    try {
+      await expect(refresh).toHaveAttribute('aria-label', '停止加载'); await expect(local).toBeEnabled(); await expect(web).toBeEnabled();
+      await local.click(); await expect(local).toHaveAttribute('aria-selected', 'true');
+      await local.press('Home'); await expect(web).toHaveAttribute('aria-selected', 'true');
+      await web.press('ArrowRight'); await expect(local).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: '放大文字', exact: true }).click();
+      await expect(page.getByRole('group', { name: '缩放', exact: true }).locator('span')).toHaveText('120%');
+      await expect(refresh.locator('..').locator('.reading-tab-spinner')).toHaveCount(1);
+      await expect(page.locator('.qa-pane .loading-line')).toHaveCount(0);
+    } finally { release(); }
+    expect((await response).status()).toBe(outcome === 'failed' ? 422 : 200);
+    await expect(refresh).toHaveAttribute('aria-label', /刷新/);
+    await expect(local).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.text-reader-document')).toContainText('Keep reading');
+    await expect(page.getByRole('tab')).toHaveCount(outcome === 'new' ? 3 : 2);
+    if (outcome === 'new') await expect(page.getByRole('tab', { name: 'Article version 2', exact: true })).toHaveAttribute('aria-selected', 'false');
+    if (outcome === 'failed') {
+      await expect(page.locator('.qa-pane').getByRole('alert')).toHaveCount(0);
+      await web.click(); await expect(page.locator('.pdf-pane').getByRole('alert')).toContainText('网页抓取失败'); await local.click();
+    }
+    await expect(status(page)).toHaveAttribute('data-status', 'saved');
+    await page.reload(); await expect(local).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('group', { name: '缩放', exact: true }).locator('span')).toHaveText('120%');
   });
 }

@@ -149,6 +149,6 @@ test('Markdown folder import adds local images to an open document, keeps answer
 test('folder without Markdown explains the problem and preserves the active file', async ({ page }) => {
   await page.goto('/en'); const document = await open(page, { name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this reading document ' + Date.now()) });
   await page.getByTestId('reading-folder').first().setInputFiles(emptyFolder);
-  await expect(page.locator('.qa-pane').getByRole('alert')).toHaveText('No Markdown files were found in this folder.');
+  await expect(page.locator('.pdf-pane').getByRole('alert')).toHaveText('No Markdown files were found in this folder.');
   await expect(page.getByRole('tab')).toHaveCount(1); await expect(saveStatus(page)).toHaveAttribute('data-document-id', document.id);
 });

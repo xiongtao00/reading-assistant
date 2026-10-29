@@ -150,3 +150,70 @@ describe('multiple open reading documents', () => {
     expect(docs).toHaveLength(2);
   });
 });
+
+describe('tab selection during web refresh', () => {
+  for (const result of ['new', 'unchanged', 'failed', 'images'] as const) {
+    it(`preserves the user's selected tab after ${result} refresh completion`, async () => {
+      await workspace.open([files()[1]]);
+      const source = { kind: 'web' as const, url: 'https://articles.test/story', finalUrl: 'https://articles.test/story', fetchedAt: new Date().toISOString(), fingerprint: ids[0] };
+      const webSnapshot: ReadingImportSnapshot = { documentId: ids[0], snapshotId: 'c'.repeat(64), modelVersion: 1, parser: { id: 'reading-web', version: '1' }, createdAt: new Date().toISOString(), source, content: { title: 'Web', blocks: [{ id: 'p-1', paragraph: 1, kind: 'paragraph', text: 'Saved web passage' }] }, resources: [] };
+      const webDocument: ReadingDocument = { ...docs[0], format: 'web', import: { snapshotId: webSnapshot.snapshotId, modelVersion: 1, parser: webSnapshot.parser } };
+      const originalFetch = vi.mocked(fetch).getMockImplementation()!;
+      let finish!: (response: Response) => void, requested!: () => void;
+      const waiting = new Promise<void>(resolve => { requested = resolve; });
+      let refreshing = false;
+      const nextId = 'd'.repeat(64), snapshotId = 'e'.repeat(64);
+      const nextSnapshot = { ...webSnapshot, documentId: nextId, snapshotId, resources: result === 'images' ? [{ path: 'cover', mediaType: 'image/png', byteLength: 1, fingerprint: 'f'.repeat(64) }] : [] };
+      const nextDocument = { ...webDocument, id: nextId, fingerprint: nextId, import: { snapshotId, modelVersion: 1, parser: webSnapshot.parser } };
+      const response = () => new Response(JSON.stringify({ document: result === 'unchanged' ? webDocument : nextDocument, snapshot: result === 'unchanged' ? webSnapshot : nextSnapshot, scope: 'guest', versions: [] }));
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === '/api/reading/web') {
+          if (!refreshing) return new Response(JSON.stringify({ document: webDocument, snapshot: webSnapshot, scope: 'guest', versions: [] }));
+          if (result === 'images') return response();
+          requested(); return new Promise(resolve => { finish = resolve; });
+        }
+        if (url.endsWith('/images/cover')) { requested(); return new Promise(resolve => { finish = resolve; }); }
+        return originalFetch(input, init);
+      });
+      await workspace.openWeb(source.url); refreshing = true;
+      const refresh = workspace.openWeb(source.url, ids[0]); await waiting;
+      expect(view.refreshingId).toBe(ids[0]); expect(view.busy).toBe(true);
+      workspace.select(ids[1]); expect(view.activeId).toBe(ids[1]);
+      finish(result === 'failed' ? new Response(JSON.stringify({ code: 'fetch_failed' }), { status: 422 }) : result === 'images' ? new Response(new Uint8Array([137])) : response());
+      await refresh;
+      expect(view.activeId).toBe(ids[1]); expect(view.refreshingId).toBeNull(); expect(view.busy).toBe(false);
+      expect(cache.pointer.activeId).toBe([...cache.records.values()].find(record => record.documentId === ids[1])?.id);
+      if (result === 'failed') { expect(view.error).toBeNull(); expect(view.files.find(file => file.id === ids[0])?.loadError).toBe('webFetchFailed'); }
+      if (result === 'new' || result === 'images') expect(view.files.some(file => file.id === nextId)).toBe(true);
+    });
+  }
+});
+
+it('shows a local loading tab immediately, cancels it, retries it, and ignores a late upload response', async () => {
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  let finish!: (response: Response) => void, signal!: AbortSignal;
+  let first = true;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (String(url).endsWith('/parse') && first) { first = false; signal = init!.signal as AbortSignal; return new Promise(resolve => { finish = resolve; }); }
+    return original(url, init);
+  });
+  const opening = workspace.open([files()[0]]);
+  expect(view.pendingTabs).toHaveLength(1); expect(view.pendingTabs[0].status).toBe('loading');
+  const id = view.pendingTabs[0].id; expect(view.activeId).toBe(id);
+  workspace.cancelLoad(id); expect(signal.aborted).toBe(true); expect(view.busy).toBe(false); expect(view.pendingTabs[0].status).toBe('cancelled');
+  await workspace.retryLoad(id); expect(view.files).toHaveLength(1); expect(view.pendingTabs).toHaveLength(0); expect(view.activeId).toBe(ids[0]);
+  finish(new Response(JSON.stringify({ document: docs[1], scope: 'guest' }))); await opening;
+  expect(view.files.map(file => file.id)).toEqual([ids[0]]); expect(view.activeId).toBe(ids[0]);
+});
+
+it('keeps failed imports in their own tab and closes them without discarding valid documents', async () => {
+  await workspace.open([files()[0]]);
+  const original = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith('/parse') ? new Response(JSON.stringify({ code: 'invalid_file' }), { status: 422 }) : original(url, init));
+  await workspace.open([new File(['bad'], 'broken.epub')]);
+  expect(view.pendingTabs[0]).toMatchObject({ name: 'broken.epub', status: 'error', error: 'invalidFile' });
+  expect(view.error).toBeNull(); expect(view.files).toHaveLength(1);
+  await workspace.close(view.pendingTabs[0].id);
+  expect(view.pendingTabs).toEqual([]); expect(view.activeId).toBe(ids[0]);
+});

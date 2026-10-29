@@ -8,21 +8,28 @@ import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy';
+export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy';
 export type ReadingFileView = {
-  id: string; name: string; url: string; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
+  id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | null; cacheWarning: boolean; restored: boolean;
 };
-export type WorkspaceView = { files: ReadingFileView[]; activeId: string | null; busy: boolean; error: WorkspaceError | null; restoreFailed: boolean };
+export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
+type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
+export type WorkspaceView = { files: ReadingFileView[]; pendingTabs: ReadingPendingTab[]; activeId: string | null; busy: boolean; refreshingId: string | null; error: WorkspaceError | null; restoreFailed: boolean };
 type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number };
-export const emptyWorkspace = (): WorkspaceView => ({ files: [], activeId: null, busy: false, error: null, restoreFailed: false });
+export const emptyWorkspace = (): WorkspaceView => ({ files: [], pendingTabs: [], activeId: null, busy: false, refreshingId: null, error: null, restoreFailed: false });
 
 /** One autosave queue and selection per open document; only the active document is rendered. */
 export class ReadingWorkspace {
   private files = new Map<string, ManagedFile>();
+  private pending = new Map<string, { view: ReadingPendingTab; source: PendingSource }>();
+  private loadController: AbortController | null = null;
+  private retryingId: string | null = null;
   private activeId: string | null = null;
   private cachedOrder: string[] = [];
   private busy = false;
+  private refreshingId: string | null = null;
+  private selectionVersion = 0;
   private error: WorkspaceError | null = null;
   private restoreFailed = false;
   private operation = 0;
@@ -31,18 +38,40 @@ export class ReadingWorkspace {
   get active() { return this.activeId ? this.files.get(this.activeId) : undefined; }
   get dirty() { return [...this.files.values()].some(file => file.session.dirty); }
   private emit() {
-    if (!this.disposed) this.publish({ files: [...this.files.values()].map(file => ({ ...file.view })), activeId: this.activeId, busy: this.busy, error: this.error, restoreFailed: this.restoreFailed });
+    if (!this.disposed) this.publish({ files: [...this.files.values()].map(file => ({ ...file.view })), pendingTabs: [...this.pending.values()].map(item => ({ ...item.view })), activeId: this.activeId, busy: this.busy, refreshingId: this.refreshingId, error: this.error, restoreFailed: this.restoreFailed });
   }
   private current(token: number) { return !this.disposed && token === this.operation; }
   private persist() {
     writeCachedWorkspace({ ids: this.cachedOrder, activeId: this.active?.cacheId || null });
   }
   select(id: string) {
-    if (this.busy || !this.files.has(id)) return;
-    if (this.activeId !== id) void this.active?.session.flush();
+    if (this.disposed || (this.busy && !this.refreshingId && ![...this.pending.values()].some(item => item.view.status === 'loading')) || (!this.files.has(id) && !this.pending.has(id))) return;
+    if (this.activeId !== id) { this.selectionVersion++; void this.active?.session.flush(); }
     this.activeId = id; this.error = null;
-    try { this.persist(); } catch { this.files.get(id)!.view.cacheWarning = true; }
+    try { this.persist(); } catch { const file = this.files.get(id); if (file) file.view.cacheWarning = true; }
     this.emit();
+  }
+  private beginPending(name: string, source: PendingSource) {
+    const id = this.retryingId || `pending-${crypto.randomUUID()}`; this.retryingId = null;
+    this.pending.set(id, { view: { id, name, status: 'loading' }, source });
+    this.activeId = id; return id;
+  }
+  private loadError(id: string, error: WorkspaceError) {
+    const pending = this.pending.get(id);
+    if (pending) pending.view = { ...pending.view, status: 'error', error };
+    else { const file = this.files.get(id); if (file) file.view.loadError = error; }
+  }
+  cancelLoad(id = this.refreshingId || this.activeId) {
+    if (!id || !this.busy || (id !== this.refreshingId && this.pending.get(id)?.view.status !== 'loading')) return;
+    this.operation++; this.loadController?.abort(); this.loadController = null;
+    for (const pending of this.pending.values()) if (pending.view.status === 'loading') pending.view = { ...pending.view, status: 'cancelled', error: undefined };
+    this.refreshingId = null; this.busy = false; this.loadController = null; this.emit();
+  }
+  async retryLoad(id: string) {
+    const pending = this.pending.get(id); if (!pending || this.busy) return;
+    this.retryingId = id;
+    if (pending.source.kind === 'web') await this.openWeb(pending.source.url);
+    else await this.open([pending.source.file], pending.source.resources);
   }
   private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean, content?: ReadableContent) {
     let managed: ManagedFile | undefined;
@@ -69,7 +98,7 @@ export class ReadingWorkspace {
         const stored = available.get(resource.path);
         if (stored) assets[resource.path] = { bytes: new Uint8Array(await stored.blob.arrayBuffer()), type: resource.mediaType };
         else {
-          const response = await fetch(`/api/reading/documents/${document.id}/images/${resource.path}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+          const response = await fetch(`/api/reading/documents/${document.id}/images/${resource.path}`, { cache: 'no-store', signal: this.loadController ? AbortSignal.any([this.loadController.signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000) });
           if (response.ok) assets[resource.path] = { bytes: new Uint8Array(await response.arrayBuffer()), type: resource.mediaType };
         }
       } catch { /* Retain readable text and use the existing image failure placeholder. */ }
@@ -81,30 +110,39 @@ export class ReadingWorkspace {
   }
   async openWeb(url: string, refetchId?: string) {
     if (this.busy || this.disposed) return;
-    const token = ++this.operation;
+    const token = ++this.operation; this.refreshingId = null;
+    const selection = this.selectionVersion, activeAtStart = this.activeId;
+    this.loadController = new AbortController();
+    const pendingId = refetchId || this.beginPending(url, { kind: 'web', url });
+    const previousView = refetchId ? this.files.get(refetchId)?.view : undefined;
+    if (previousView) previousView.loadError = undefined;
+    const shouldActivate = () => refetchId ? activeAtStart === refetchId && selection === this.selectionVersion : this.activeId === pendingId;
+    this.refreshingId = refetchId || null;
     this.busy = true; this.error = null; this.emit();
     try {
       // Keep any old version intact and saved before fetching a potential new one.
       if (refetchId) {
         const previous = this.files.get(refetchId);
         await previous?.session.flush();
-        if (previous?.session.dirty) { this.error = 'closeFailed'; return; }
+        if (!this.current(token)) return;
+        if (previous?.session.dirty) { this.loadError(pendingId, 'closeFailed'); return; }
       }
-      const response = await fetch('/api/reading/web', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(refetchId ? { documentId: refetchId } : { url }), signal: AbortSignal.timeout(45000) });
+      const response = await fetch('/api/reading/web', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(refetchId ? { documentId: refetchId } : { url }), signal: AbortSignal.any([this.loadController!.signal, AbortSignal.timeout(55000)]) });
       const data = await response.json();
       if (!this.current(token)) return;
       if (!response.ok) {
         const errors: Record<string, WorkspaceError> = { invalid_url: 'invalidUrl', blocked_url: 'blockedUrl', fetch_failed: 'webFetchFailed', fetch_timeout: 'webTimeout', web_too_large: 'webTooLarge', unsupported_web: 'webUnsupported', no_article: 'webNoArticle', web_busy: 'webBusy', no_text: 'webNoArticle', text_too_large: 'textTooLarge' };
-        this.error = errors[data.code] || 'openFailed'; return;
+        this.loadError(pendingId, errors[data.code] || 'openFailed'); return;
       }
-      await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], data.unchanged, token);
-    } catch { if (this.current(token)) this.error = 'webFetchFailed'; }
-    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+      await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], data.unchanged, token, shouldActivate);
+      if (this.current(token) && !refetchId) this.pending.delete(pendingId);
+    } catch { if (this.current(token)) this.loadError(pendingId, 'webFetchFailed'); }
+    finally { if (this.current(token)) { this.busy = false; this.refreshingId = null; this.loadController = null; this.emit(); } }
   }
-  private async showWeb(document: ReadingDocument, snapshot: ReadingImportSnapshot, scope: Scope, versions: ReadingWebVersion[], unchanged: boolean | undefined, token: number) {
+  private async showWeb(document: ReadingDocument, snapshot: ReadingImportSnapshot, scope: Scope, versions: ReadingWebVersion[], unchanged: boolean | undefined, token: number, shouldActivate = () => true) {
     const existing = this.files.get(document.id);
     if (existing) {
-      this.setWeb(existing, snapshot, versions, unchanged); this.activeId = document.id;
+      this.setWeb(existing, snapshot, versions, unchanged); if (shouldActivate()) this.activeId = document.id;
       try { this.persist(); } catch { existing.view.cacheWarning = true; }
       return;
     }
@@ -119,13 +157,13 @@ export class ReadingWorkspace {
     this.setWeb(managed, snapshot, versions, unchanged);
     for (const other of this.files.values()) if (other.view.web?.sourceUrl === managed.view.web?.sourceUrl && other.view.web) other.view.web.versions = versions;
     if (cacheId) this.cachedOrder.push(cacheId);
-    this.activeId = document.id;
+    if (shouldActivate()) this.activeId = document.id;
     try { this.persist(); } catch { managed.view.cacheWarning = true; }
   }
   async openWebVersion(id: string) {
     if (this.busy || this.disposed) return;
     if (this.files.has(id)) { this.select(id); return; }
-    const token = ++this.operation;
+    const token = ++this.operation; this.refreshingId = null;
     this.busy = true; this.error = null; this.emit();
     try {
       const response = await fetch(`/api/reading/documents/${id}?snapshot=1`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -134,7 +172,7 @@ export class ReadingWorkspace {
       if (!this.current(token)) return;
       await this.showWeb(data.document, data.snapshot, data.scope, data.versions || [], undefined, token);
     } catch { if (this.current(token)) this.error = 'restoreFailed'; }
-    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+    finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
   }
   private async readContent(file: File, document: ReadingDocument, resources: CachedReadingResource[] = [], path = file.name, snapshot?: ReadingImportSnapshot | null) {
     if (document.import && (!snapshot || snapshot.snapshotId !== document.import.snapshotId || snapshot.documentId !== document.id || snapshot.modelVersion !== 1)) throw new Error('Import snapshot unavailable');
@@ -167,24 +205,29 @@ export class ReadingWorkspace {
   }
   async open(files: File[], resources: CachedReadingResource[] = []) {
     if (!files.length || this.disposed) return;
-    const token = ++this.operation;
+    const token = ++this.operation; this.refreshingId = null;
+    this.loadController?.abort();
+    for (const item of this.pending.values()) if (item.view.status === 'loading') item.view.status = 'cancelled';
+    this.loadController = new AbortController();
+    const placeholders = files.map(file => this.beginPending(file.name, { kind: 'file', file, resources }));
     this.busy = true; this.error = null; this.emit();
     try {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        const pendingId = placeholders[index];
         if (!this.current(token)) return;
         try {
-          const response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file });
+          const response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal: this.loadController.signal });
           if (!response.ok) {
             const code = (await response.json().catch(() => ({}))).code;
             const errors: Record<string, WorkspaceError> = { unsupported_format: 'unsupportedFormat', file_too_large: 'fileTooLarge', invalid_file: 'invalidFile', no_text: 'noText', text_too_large: 'textTooLarge', unsupported_encoding: 'unsupportedEncoding' };
-            if (this.current(token)) this.error = errors[code] || 'openFailed';
+            if (this.current(token)) { this.loadError(pendingId, errors[code] || 'openFailed'); this.emit(); }
             continue;
           }
           const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
           const existing = this.files.get(data.document.id);
-          if (existing && !resources.length) { this.activeId = data.document.id; continue; }
+          if (existing && !resources.length) { if (this.activeId === pendingId) this.activeId = data.document.id; this.pending.delete(pendingId); this.emit(); continue; }
           const path = file.webkitRelativePath || file.name;
           const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path, data.snapshot);
           if (!this.current(token)) return;
@@ -201,21 +244,22 @@ export class ReadingWorkspace {
               this.persist();
               if (previousCacheId) void removeCachedFile(previousCacheId).catch(() => {});
             }
-            this.activeId = existing.view.id; this.emit(); continue;
+            if (this.activeId === pendingId) this.activeId = existing.view.id; this.pending.delete(pendingId); this.emit(); continue;
           }
           const managed = this.add(data.document, file, data.scope, cacheId, false, content);
           if (cacheId) this.cachedOrder.push(cacheId);
-          this.activeId = managed.view.id;
+          if (this.activeId === pendingId) this.activeId = managed.view.id;
+          this.pending.delete(pendingId);
           try { this.persist(); } catch { managed.view.cacheWarning = true; }
           this.emit();
-        } catch { if (this.current(token)) this.error = 'openFailed'; }
+        } catch { if (this.current(token)) { this.loadError(pendingId, 'openFailed'); this.emit(); } }
       }
       try { this.persist(); } catch { if (this.active) this.active.view.cacheWarning = true; }
-    } finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+    } finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
   }
   async restore() {
     if (this.disposed) return;
-    const token = ++this.operation;
+    const token = ++this.operation; this.refreshingId = null;
     this.busy = true; this.error = null; this.restoreFailed = false; this.emit();
     try {
       const cached = readCachedWorkspace();
@@ -256,7 +300,7 @@ export class ReadingWorkspace {
         [...this.files.values()].find(file => file.cacheId === cached.activeId)?.view.id || [...this.files.keys()].at(-1) || null;
       this.persist();
     } catch { if (this.current(token)) { this.error = 'restoreFailed'; this.restoreFailed = true; } }
-    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+    finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
   }
   updateState(update: Partial<ReadingState>, immediate = false, id = this.activeId) {
     const file = id ? this.files.get(id) : undefined;
@@ -294,9 +338,16 @@ export class ReadingWorkspace {
     finally { if (valid()) { file.view.generating = false; this.emit(); } }
   }
   async close(id = this.activeId) {
-    if (!id || this.busy) return;
+    if (!id) return;
+    if (this.pending.has(id)) {
+      if (this.pending.get(id)?.view.status === 'loading') this.cancelLoad(id);
+      this.pending.delete(id);
+      if (this.activeId === id) this.activeId = [...this.files.keys()].at(-1) || [...this.pending.keys()].at(-1) || null;
+      try { this.persist(); } catch {} this.emit(); return;
+    }
+    if (this.busy) return;
     const file = this.files.get(id); if (!file) return;
-    const token = ++this.operation;
+    const token = ++this.operation; this.refreshingId = null;
     this.busy = true; this.error = null; file.generation++; file.view.generating = false; this.emit();
     try {
       await file.session.flush();
@@ -311,7 +362,7 @@ export class ReadingWorkspace {
       this.files.delete(id); file.session.dispose(); URL.revokeObjectURL(file.view.url);
       if (file.cacheId) void removeCachedFile(file.cacheId).catch(() => {});
     } catch { this.error = 'closeCacheFailed'; }
-    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+    finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
   }
   retrySave() { return this.active?.session.flush(); }
   flushAll() { return Promise.allSettled([...this.files.values()].map(file => file.session.flush())); }
@@ -320,7 +371,7 @@ export class ReadingWorkspace {
     catch { this.error = 'restoreFailed'; this.emit(); }
   }
   dispose() {
-    this.disposed = true; this.operation++;
+    this.disposed = true; this.operation++; this.loadController?.abort(); this.pending.clear();
     for (const file of this.files.values()) { file.session.dispose(); URL.revokeObjectURL(file.view.url); }
     this.files.clear();
   }

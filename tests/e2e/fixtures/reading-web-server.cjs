@@ -13,6 +13,12 @@ const server = http.createServer(async (request, response) => {
   const state=states.get(key)||{version:1,count:0,images:0}; states.set(key,state); state.count++;
   state.cookie=request.headers.cookie;state.authorization=request.headers.authorization;state.referer=request.headers.referer;
   const path=url.pathname.split('/').slice(2).join('/');
+  if (path === 'article' && state.hold) {
+    state.started = (state.started || 0) + 1;
+    const timer = setTimeout(() => { response.writeHead(200, {'content-type':'text/html'}); response.end(readingWebHtml(state.version, `/diagram.png?case=${key}`)); }, 30000);
+    response.on('close', () => { clearTimeout(timer); if (!response.writableEnded) state.aborted = (state.aborted || 0) + 1; });
+    return;
+  }
   if (state.offline) { response.writeHead(503); response.end(); return; }
   if (path==='loop') { response.writeHead(302,{location:`/loop?case=${key}`});response.end();return; }
   if (path==='redirect-private') { response.writeHead(302,{location:'http://127.0.0.1/secret'});response.end();return; }

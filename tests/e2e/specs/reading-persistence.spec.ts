@@ -133,7 +133,8 @@ test('late question responses and failed file opens never overwrite the active d
   await selectAndGenerate(page);
   await expect(status(page)).toHaveAttribute('data-status', 'saved');
   await page.getByTestId('reading-file').first().setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') });
-  await expect(page.getByRole('alert').filter({ hasText: '文件打开失败' })).toBeVisible();
+  await expect(page.getByTestId('reading-load-panel').getByRole('alert')).toBeVisible();
+  await page.getByRole('tab', { selected: true }).locator('..').locator('.reading-tab-close').click();
   await page.getByTestId('reading-card').first().locator('textarea').fill('打开失败后仍然能够编辑');
   await expect(status(page)).toHaveAttribute('data-status', 'saved');
   expect((await serverDocument(page)).state.cards[0].answer).toBe('打开失败后仍然能够编辑');

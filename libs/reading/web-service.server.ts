@@ -53,10 +53,11 @@ function imageAsset(response: PublicResponse): ReadingAsset | null {
   return type ? { bytes, type } : null;
 }
 const inFlight = new Set<string>();
-export async function importWebPage(ownerId: string, input: { url?: string; documentId?: string }, fetcher = fetchPublicUrl) {
+export async function importWebPage(ownerId: string, input: { url?: string; documentId?: string }, fetcher = fetchPublicUrl, externalSignal?: AbortSignal) {
   if (inFlight.has(ownerId) || inFlight.size >= 4) throw new ReadingWebError('web_busy');
   inFlight.add(ownerId);
   try {
+    externalSignal?.throwIfAborted();
     let previous: ReadingImportSnapshot | null = null;
     if (input.documentId) {
       previous = await getReadingImport(ownerId, input.documentId);
@@ -73,7 +74,8 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
         if (document && snapshot) return { document, snapshot, versions: await listWebVersions(ownerId, latest.id), cached: true, unchanged: undefined };
       }
     }
-    const signal = AbortSignal.timeout(readingConfig.web.totalTimeoutMs);
+    const deadline = AbortSignal.timeout(readingConfig.web.totalTimeoutMs);
+    const signal = externalSignal ? AbortSignal.any([deadline, externalSignal]) : deadline;
     const response = await fetcher(url, { maxBytes: readingConfig.web.maxHtmlBytes, signal });
     const { content, images } = extractWebArticle(decodeHtml(response), response.url);
     const assets: Record<string, ReadingAsset> = {}; let total = 0;
@@ -99,10 +101,12 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
         if (asset && total + asset.bytes.byteLength <= readingConfig.web.maxImageTotalBytes) { total += asset.bytes.byteLength; assets[batch[index].path] = asset; }
       });
     }
+    externalSignal?.throwIfAborted();
     content.assets = assets;
     // Ignore fetch time and source markup noise. Text, final URL and actual images define a version.
     const resources = Object.entries(assets).sort(([a],[b]) => a.localeCompare(b)).map(([path, asset]) => ({ path, fingerprint: hash(asset.bytes) }));
     const fingerprint = hash(JSON.stringify({ url, finalUrl: response.url, title: content.title, blocks: content.blocks, resources }));
+    externalSignal?.throwIfAborted();
     const document = await openReadingDocument(ownerId, fingerprint, content.title, 'web');
     const snapshot = await saveReadingImport(ownerId, document.id, { kind: 'web', url, finalUrl: response.url, fetchedAt: new Date().toISOString(), fingerprint, ...(previous ? { previousDocumentId: previous.documentId } : {}) }, content);
     for (const resource of snapshot.resources) {

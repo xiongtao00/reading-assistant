@@ -1,3 +1,4 @@
+import { githubMarkdownHtml, sinaTopicHtml } from './web-special.server';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { createHash } from 'node:crypto';
@@ -16,6 +17,17 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
   try { if (base) baseUrl = normalizeWebUrl(new URL(base, finalUrl).href); } catch { /* Ignore unsafe base URLs. */ }
   Object.defineProperty(document, 'documentURI', { value: finalUrl });
   Object.defineProperty(document, 'baseURI', { value: baseUrl });
+  const location = new URL(finalUrl);
+  const recoveredMarkdown = githubMarkdownHtml(document as unknown as Document, location);
+  const topic = sinaTopicHtml(document as unknown as Document, location);
+  if (recoveredMarkdown !== undefined || topic !== undefined) {
+    const article = document.createElement('article'); article.className = 'markdown-body';
+    article.innerHTML = recoveredMarkdown?.html ?? topic!;
+    if (topic !== undefined) document.body.replaceChildren(article);
+    else { const existing = document.querySelector('article.markdown-body'); if (existing) existing.replaceWith(article); else document.body.replaceChildren(article); }
+  }
+  if (document.querySelectorAll('*').length > 60000) throw new ReadingWebError('web_too_large');
+  const imageBaseUrl = recoveredMarkdown?.imageBase || baseUrl;
   // Preserve TeX before removing scripts, SVG renderings and hidden accessibility copies.
   for (const node of document.querySelectorAll('math-renderer, .katex, script[type^="math/tex"], math, mjx-container')) {
     if (!node.parentNode || node.closest('[data-reading-math]')) continue;
@@ -39,12 +51,20 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
     const lazySource = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-lazy-src');
     const srcset = img.getAttribute('data-srcset') || img.getAttribute('srcset') || img.closest('picture')?.querySelector('source[srcset]')?.getAttribute('srcset');
     const candidate = lazySource || srcset?.split(',')[0]?.trim().split(/\s+/)[0] || img.getAttribute('src');
-    if (candidate) { try { img.setAttribute('src', candidate.startsWith('data:image/') ? candidate : normalizeWebUrl(new URL(candidate, baseUrl).href)); } catch { img.removeAttribute('src'); } }
+    if (candidate) { try { img.setAttribute('src', candidate.startsWith('data:image/') ? candidate : normalizeWebUrl(new URL(candidate, imageBaseUrl).href)); } catch { img.removeAttribute('src'); } }
     else img.removeAttribute('src');
     img.removeAttribute('srcset');
   }
   for (const node of document.querySelectorAll('script,style,iframe,object,embed,form,nav,aside,footer,[hidden],[aria-hidden="true"],.advertisement,.ads,[role="navigation"]')) node.remove();
-  const article = new Readability(document as unknown as Document, { charThreshold: 80, maxElemsToParse: 60000, keepClasses: false }).parse();
+  // GitHub already provides an explicit rendered Markdown article. Readability's
+  // heuristics discard its short markdown-heading wrappers (including all headings).
+  const markdownArticle = topic !== undefined ? document.querySelector('article.markdown-body') : location.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/blob\//.test(location.pathname)
+    ? document.querySelector('article.markdown-body') : null;
+  const article = markdownArticle ? {
+    content: markdownArticle.outerHTML,
+    textContent: markdownArticle.textContent,
+    title: markdownArticle.querySelector('h1')?.textContent || document.querySelector('title')?.textContent,
+  } : new Readability(document as unknown as Document, { charThreshold: 80, maxElemsToParse: 60000, keepClasses: false }).parse();
   if (!article?.content || clean(article.textContent || '').length < 40) throw new ReadingWebError('no_article');
   const root = parseHTML(`<html><body>${article.content}</body></html>`).document.body;
   const blocks: ReadingBlock[] = [], imageMap = new Map<string, WebImageCandidate>();
@@ -59,7 +79,7 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
       const bytes = Buffer.from(match[2], 'base64');
       if (!bytes.length || bytes.length > readingConfig.web.maxImageBytes) return undefined;
       url = source; inline = { bytes, contentType: match[1] };
-    } else try { url = normalizeWebUrl(new URL(source, baseUrl).href); } catch { return undefined; }
+    } else try { url = normalizeWebUrl(new URL(source, imageBaseUrl).href); } catch { return undefined; }
     const path = createHash('sha256').update(url).digest('hex');
     if (!imageMap.has(path) && imageMap.size < readingConfig.web.maxImages) imageMap.set(path, { path, url, ...(inline ? { inline } : {}) });
     return { src: `reading-asset:${path}`, alt: element.getAttribute('alt') || '' };
@@ -89,11 +109,14 @@ export function extractWebArticle(html: string, finalUrl: string): { content: Re
     if (node.nodeType === 3) { const text = clean(node.textContent || ''); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
     const element = node as Element, tag = element.tagName;
     if (['SCRIPT','STYLE','IFRAME','OBJECT','FORM','SVG','MATH','NOSCRIPT'].includes(tag)) return;
+    if (element.hasAttribute('data-reading-math')) { const text = clean(visibleText(element)); if (text) blocks.push({ id: '', kind: 'paragraph', text }); return; }
     if (tag === 'TABLE') { table(element); return; }
     if (tag === 'IMG') { const picture = image(element); if (picture) blocks.push({ id: '', kind: 'image', text: '', image: picture }); return; }
     if (/^H[1-6]$/.test(tag) || ['P','PRE','LI','BLOCKQUOTE','FIGCAPTION'].includes(tag)) {
       let pending = '';
-      const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(/^H/.test(tag) ? { level: Number(tag[1]) } : {}) }); pending = ''; };
+      const headingLink = /^H/.test(tag) ? element.querySelector('a[href]')?.getAttribute('href') : undefined;
+      let link: string | undefined; if (headingLink && !headingLink.startsWith('#')) try { link = normalizeWebUrl(new URL(headingLink, baseUrl).href); } catch {}
+      const flush = () => { const text = tag === 'PRE' ? pending.trim() : clean(pending); if (text) blocks.push({ id: '', kind: /^H/.test(tag) ? 'heading' : tag === 'PRE' ? 'code' : 'paragraph', text: (tag === 'LI' ? '• ' : '') + text, ...(/^H/.test(tag) ? { level: Number(tag[1]), ...(link ? { link } : {}) } : {}) }); pending = ''; };
       const inline = (child: Node) => { if ((child as Element).tagName === 'IMG') { flush(); walk(child); } else if (child.nodeType === 3 || (child as Element).tagName === 'BR') pending += visibleText(child); else for (const item of child.childNodes) inline(item); };
       for (const child of element.childNodes) inline(child); flush();
     } else for (const child of element.childNodes) walk(child);

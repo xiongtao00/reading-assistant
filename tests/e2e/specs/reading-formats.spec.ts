@@ -127,7 +127,7 @@ test('Markdown renders structure safely, and .md / .markdown share a record', as
   expect(await page.evaluate(() => (window as Window & { __readingInjected?: boolean }).__readingInjected)).toBeUndefined();
   const alias = await upload(page, { ...file, name: 'notes.markdown' });
   expect(alias.id).toBe(first.id); await expect(page.getByRole('tab')).toHaveCount(1);
-  expect(trackers).toHaveLength(1);
+  expect([...new Set(trackers)]).toEqual(['https://example.invalid/tracker.png']);
 });
 
 test('mixed PDF, EPUB, Markdown and TXT keep independent questions and restore all tabs', async ({ page }) => {
@@ -172,7 +172,10 @@ test('invalid imports explain the cause and preserve the open document', async (
   ] as const) {
     await expect(page.getByTestId('reading-file').first()).toBeEnabled();
     await page.getByTestId('reading-file').first().setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
-    await expect(page.locator('.qa-pane').getByRole('alert')).toContainText(message);
+    await expect(page.getByTestId('reading-load-panel').getByRole('alert')).toContainText(message);
+    await expect(page.locator('.qa-pane').getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.getByRole('tab', { selected: true }).locator('..').locator('.reading-tab-close').click();
     await expect(page.getByRole('tab')).toHaveCount(1);
     await expect(status(page)).toHaveAttribute('data-document-id', original.id);
     await expect(page.locator('.text-reader-scroll')).toBeVisible();

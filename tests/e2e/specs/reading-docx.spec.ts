@@ -103,7 +103,10 @@ test('DOCX invalid/empty/oversized imports preserve existing content, and embedd
   for (let i = 0; i < large.length - 28; i++) if (view.getUint32(i, true) === 0x02014b50) { view.setUint32(i + 24, 101 * 1024 * 1024, true); break; }
   for (const [bytes, message] of [[Buffer.from('not a zip'), /damaged/], [readingDocx('empty', '<w:p/>'), /No readable text/], [large, /too much/]] as const) {
     await page.getByTestId('reading-file').first().setInputFiles({ name: 'broken.docx', mimeType, buffer: bytes });
-    await expect(page.locator('.qa-pane').getByRole('alert')).toContainText(message);
+    await expect(page.getByTestId('reading-load-panel').getByRole('alert')).toContainText(message);
+    await expect(page.locator('.qa-pane').getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.getByRole('tab', { selected: true }).locator('..').locator('.reading-tab-close').click();
     await expect(status(page)).toHaveAttribute('data-document-id', original.document.id);
     await expect(page.getByRole('tab')).toHaveCount(1);
   }

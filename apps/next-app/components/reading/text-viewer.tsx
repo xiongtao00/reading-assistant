@@ -25,7 +25,7 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath }: { blo
     a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{children}</a>,
   }}>{block.markdown}</ReactMarkdown>;
   if (block.image) return <ReaderImage image={block.image} urls={urls}/>;
-  if (block.kind === 'heading') return createElement(`h${Math.min(6, Math.max(1, block.level || 2))}`, null, <MathText text={block.text}/>);
+  if (block.kind === 'heading') return createElement(`h${Math.min(6, Math.max(1, block.level || 2))}`, null, block.link ? <a href={defaultUrlTransform(block.link)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><MathText text={block.text}/></a> : <MathText text={block.text}/>);
   if (block.kind === 'code') return <pre><code>{block.text}</code></pre>;
   return <p><MathText text={block.text}/></p>;
 });

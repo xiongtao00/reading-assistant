@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { importWebPage } from '@libs/reading/web-service.server';
-import { ReadingWebError } from '@libs/reading/web-network.server';
+import { fetchPublicUrl, ReadingWebError } from '@libs/reading/web-network.server';
 import { ReadingParseError } from '@libs/reading/content';
 import { allowReadingWrite, readingJson, readingOwner } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
@@ -14,9 +14,10 @@ export async function POST(request: Request) {
     for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength; if (size > 8192) { await reader.cancel(); return readingJson({ code: 'invalid_request' }, 400); } chunks.push(part.value); }
     const raw = Buffer.concat(chunks).toString('utf8');
     const parsed = schema.safeParse(JSON.parse(raw)); if (!parsed.success) return readingJson({ code: 'invalid_request' }, 400);
-    const owner = await readingOwner(request), result = await importWebPage(owner.id, parsed.data);
+    const owner = await readingOwner(request), result = await importWebPage(owner.id, parsed.data, fetchPublicUrl, request.signal);
     return readingJson({ ...result, scope: owner.scope });
   } catch (error) {
+    if (request.signal.aborted) return readingJson({ code: 'cancelled' }, 499);
     if (error instanceof SyntaxError) return readingJson({ code: 'invalid_request' }, 400);
     if (error instanceof ReadingWebError) return readingJson({ code: error.code }, error.code === 'not_found' ? 404 : error.code === 'web_busy' ? 429 : 422);
     if (error instanceof ReadingParseError) return readingJson({ code: error.code }, 422);

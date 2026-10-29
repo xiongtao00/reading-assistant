@@ -71,3 +71,38 @@ it('extracts bounded embedded images without routing data URLs through the netwo
   expect(Buffer.from(images[0].inline!.bytes).toString('base64')).toBe('iVBORw0KGgo=');
   expect(extractWebArticle(readingWebHtml(1, 'data:text/html;base64,PHNjcmlwdD4='), 'https://articles.test/story').images).toHaveLength(0);
 });
+
+it('preserves all GitHub Markdown heading wrappers, short passages and code without site chrome', () => {
+  const headings = Array.from({ length: 33 }, (_, i) => `<div class="markdown-heading"><h${i ? 2 : 1}>${i ? `11.${i} Section` : 'Chapter eleven'}</h${i ? 2 : 1}><a class="anchor"><svg>link icon</svg></a></div>`).join('');
+  const html = `<html><head><title>Repository view</title></head><body><nav>Repository navigation</nav><article class="markdown-body">${headings}<p>A short passage.</p><pre><code>const evidence = true;\nconst recall = true;</code></pre>${readingWebHtml().match(/<article>([\s\S]*)<\/article>/)![1]}</article><p>Repository footer chrome</p></body></html>`;
+  const article = extractWebArticle(html, 'https://github.com/example/book/blob/main/chapter.md');
+  expect(article.content.blocks.filter(block => block.kind === 'heading').slice(0,33).map(block => block.text)).toEqual(Array.from({ length: 33 }, (_, i) => i ? `11.${i} Section` : 'Chapter eleven'));
+  expect(article.content.title).toBe('Chapter eleven');
+  expect(article.content.blocks.some(block => block.text === 'A short passage.')).toBe(true);
+  expect(article.content.blocks.some(block => block.kind === 'code' && block.text === 'const evidence = true;\nconst recall = true;')).toBe(true);
+  expect(article.content.blocks.map(block => block.text).join('\n')).not.toMatch(/Repository navigation|Repository footer chrome|link icon|__webInjected/);
+  expect(article.images).toHaveLength(1);
+});
+
+it('restores original GitHub math with escaped underscores, stars, entities and less-than signs', () => {
+  const raw = ['# Math chapter', '', '$\\text{tool\\_name}$', '', '$$', 'r(a,a^*) = \\begin{cases}1 & a=a^* \\\\ 0 & \\text{otherwise}\\end{cases}', '$$', '', '$$a_{<t}$$', '', '<img src="images/figure.png" onerror="bad()"/>'];
+  const payload = { payload: { 'codeViewBlobLayoutRoute.StyledBlob': { rawLines: raw }, codeViewBlobLayoutRoute: { blob: { rawBlobUrl: 'https://raw.githubusercontent.com/org/book/main/chapter.md' } } } };
+  const html = `<html><body><article class="markdown-body"><math-renderer>$$a^_$$</math-renderer></article><script type="application/json">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body></html>`;
+  const { content, images } = extractWebArticle(html, 'https://github.com/org/book/blob/main/chapter.md');
+  const text = content.blocks.map(block => block.text).join('\n');
+  expect(text).toContain('a^*'); expect(text).toContain('\\text{tool\\_name}'); expect(text).toContain('1 & a=a^*'); expect(text).toContain('a_{<t}'); expect(text).not.toContain('a^_');
+  expect(content.blocks.filter(block => block.kind === 'heading')).toHaveLength(1);
+  expect(images[0].url).toBe('https://raw.githubusercontent.com/org/book/main/images/figure.png');
+});
+
+it('extracts Sina topic data as sections and linked stories without executing scripts', () => {
+  const data = { data: { apiRes: { data: { meta: { title: 'A news topic' }, components: [{ type: 'wap_zt_std_theme_feed', meta: { title: 'Latest updates' }, data: [{ title: 'A clear headline with evidence', url: 'https://news.sina.cn/story', media: 'A newsroom', summary: 'A detailed summary of the story to read and question.', pics: ['https://images.test/a.png'] }, { title: 'Unsafe item', url: 'http://127.0.0.1/private' }] }] } } } };
+  const html = `<html><body><script>window.SM = ${JSON.stringify(data)}; window.__injected=true;</script></body></html>`;
+  const article = extractWebArticle(html, 'https://news.sina.cn/zt_d/topic');
+  expect(article.content.title).toBe('A news topic');
+  expect(article.content.blocks.some(block => block.link === 'https://news.sina.cn/story')).toBe(true);
+  expect(article.content.blocks.map(block => block.text).join(' ')).toContain('A detailed summary');
+  expect(article.content.blocks.map(block => block.text).join(' ')).not.toMatch(/__injected|Unsafe item/);
+  expect(article.images).toHaveLength(1);
+  expect(() => extractWebArticle(html, 'https://other.test/topic')).toThrow('no_article');
+});

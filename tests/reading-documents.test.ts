@@ -206,3 +206,17 @@ it('retries a transient image failure and saves all chapter resources', async ()
   expect(result.snapshot.resources).toHaveLength(19);
   expect(counts.get('https://articles.test/chapter-3.png')).toBe(2);
 });
+
+it('aborts an external cancelled web fetch before persisting a version and releases the import slot', async () => {
+  const controller = new AbortController(); let started!: () => void;
+  const pending = new Promise<void>(resolve => { started = resolve; });
+  const fetcher = vi.fn(async (url: string, options: { signal?: AbortSignal }) => {
+    if (!url.endsWith('.png')) return { bytes: new TextEncoder().encode(readingWebHtml()), contentType: 'text/html', url };
+    started(); return new Promise<never>((_, reject) => options.signal!.addEventListener('abort', () => reject(options.signal!.reason), { once: true }));
+  });
+  const task = importWebPage('guest:cancelled', { url: 'https://articles.test/cancelled' }, fetcher, controller.signal);
+  await pending; controller.abort(); await expect(task).rejects.toThrow();
+  expect(await db.select().from(readingWebPage)).toHaveLength(0);
+  const retry = await importWebPage('guest:cancelled', { url: 'https://articles.test/cancelled' }, async url => ({ bytes: url.endsWith('.png') ? docxPicture : new TextEncoder().encode(readingWebHtml()), contentType: url.endsWith('.png') ? 'image/png' : 'text/html', url }));
+  expect(retry.snapshot.resources).toHaveLength(1);
+});

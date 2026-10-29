@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CachedReadingFile, CachedWorkspace } from '../libs/reading/file-cache';
+import type { ReadingImportSnapshot } from '../libs/reading/import-model';
 import type { ReadingDocument } from '../libs/reading/session';
 import { emptyReadingState } from '../libs/reading/session';
 const cache = vi.hoisted(() => ({ records: new Map<string, CachedReadingFile>(), pointer: { ids: [], activeId: null } as CachedWorkspace }));
@@ -16,31 +17,46 @@ const storage = () => { const map = new Map<string, string>(); return { getItem:
 const documents = () => ids.map((id, index): ReadingDocument => ({ id, title: `${index}.pdf`, fingerprint: id, format: 'pdf', revision: 0, state: emptyReadingState() }));
 let workspace: ReadingWorkspace, view: WorkspaceView, docs: ReadingDocument[];
 let failSave: string | null;
+let snapshot: ReadingImportSnapshot | undefined;
 let delayedQuestion: (() => Promise<Response>) | undefined;
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage());
-  cache.records.clear(); cache.pointer = { ids: [], activeId: null }; docs = documents(); failSave = null; delayedQuestion = undefined;
+  cache.records.clear(); cache.pointer = { ids: [], activeId: null }; docs = documents(); snapshot = undefined; failSave = null; delayedQuestion = undefined;
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${crypto.randomUUID()}`);
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/parse')) {
       const index = (init?.body as File).name.startsWith('b') ? 1 : 0;
-      return new Response(JSON.stringify({ document: docs[index], scope: 'guest' }));
+      return new Response(JSON.stringify({ document: docs[index], scope: 'guest', snapshot }));
     }
     if (url.endsWith('/questions')) return delayedQuestion ? delayedQuestion() : new Response(JSON.stringify({ questions: [{ question: 'question', referenceAnswer: 'answer' }] }));
-    const index = docs.findIndex(document => url.endsWith(document.id));
+    const index = docs.findIndex(document => url.split('?')[0].endsWith(document.id));
     if (init?.method === 'PUT') {
       if (failSave === docs[index].id) return new Response('{}', { status: 503 });
       const payload = JSON.parse(init.body as string);
       docs[index] = { ...docs[index], revision: payload.revision + 1, state: payload.state };
     }
-    return new Response(JSON.stringify({ document: docs[index], scope: 'guest' }));
+    return new Response(JSON.stringify({ document: docs[index], scope: 'guest', snapshot }));
   }));
   workspace = new ReadingWorkspace(value => { view = value; });
 });
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('uses frozen blocks instead of reparsing text and binds new questions to the snapshot', async () => {
+    docs[0].format = 'txt';
+    snapshot = { documentId: ids[0], snapshotId: 'c'.repeat(64), modelVersion: 1, parser: { id: 'reading-txt', version: '1' }, createdAt: new Date().toISOString(), source: { kind: 'file', name: 'a.txt', format: 'txt', fingerprint: ids[0], mediaType: 'text/plain', byteLength: 4 }, content: { title: 'Frozen title', blocks: [{ id: 'p-1', paragraph: 1, text: 'Persisted original passage', kind: 'paragraph' }] }, resources: [] };
+    docs[0].import = { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser };
+    // These bytes would fail the current decoder; the stored snapshot remains readable.
+    await workspace.open([new File([new Uint8Array([0, 0, 0])], 'a.txt')]);
+    expect(view.files[0].content!.blocks).toEqual(snapshot.content.blocks);
+    workspace.selection('Persisted original passage', 1, 0); await workspace.generate('reference'); await workspace.flushAll();
+    expect(docs[0].state.cards[0].sourceReference).toEqual({ snapshotId: snapshot.snapshotId, locator: { kind: 'block', blockId: 'p-1', paragraph: 1 } });
+    workspace.dispose(); workspace = new ReadingWorkspace(value => { view = value; }); await workspace.restore();
+    expect(view.files[0].content!.blocks).toEqual(snapshot.content.blocks);
+    snapshot = undefined; workspace.dispose(); workspace = new ReadingWorkspace(value => { view = value; }); await workspace.restore();
+    expect(view.files).toEqual([]); expect(view.restoreFailed).toBe(true);
+  });
   it('imports relative Markdown images from a folder, adds them to an already-open document and restores the cache', async () => {
     docs[0].format = 'markdown';
     const file = new File(['# Folder\n\n![Diagram](images/a.png)\n\nRead the illustrated explanation.'], 'a.md');

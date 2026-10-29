@@ -164,7 +164,7 @@ test('invalid imports explain the cause and preserve the open document', async (
   await page.goto('/zh-CN');
   const original = await upload(page, { name: 'valid.txt', mimeType: 'text/plain', buffer: readingTxt(`Valid ${Date.now()}`) });
   for (const [name, buffer, message] of [
-    ['unsupported.docx', Buffer.from('not supported'), '请选择 PDF、EPUB'],
+    ['unsupported.doc', Buffer.from('not supported'), '请选择 PDF、EPUB'],
     ['empty.txt', Buffer.from(' \n\n'), '没有可读取的文字'],
     ['broken.epub', Buffer.from('not a zip'), '文件已损坏'],
     ['encoding.txt', Buffer.from([0xc3, 0x28]), '编码'],

@@ -3,19 +3,14 @@ import { parseDocument, DomUtils } from 'htmlparser2';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { readingImageType, resolveReadingImagePath, type ReadingAsset, type ReadingImage } from './images';
+import { parseReadableDocx } from './docx-parser';
+import { ReadingParseError, validateReadableContent as validate, type ReadingBlock, type ReadableContent } from './content';
 import { readingConfig, type ReadingFormat } from '../../config/reading';
 
 type HtmlNode = ReturnType<typeof parseDocument>['children'][number];
-export type ReadingBlock = {
-  id: string; text: string; kind: 'paragraph' | 'heading' | 'code' | 'markdown' | 'image';
-  paragraph?: number; image?: ReadingImage;
-  level?: number; markdown?: string; href?: string; chapter?: string;
-};
-export type ReadableContent = { title: string; blocks: ReadingBlock[]; assets?: Record<string, ReadingAsset>; basePath?: string; imageSources?: string[] };
+export { ReadingParseError } from './content';
+export type { ReadingBlock, ReadableContent } from './content';
 export type TextFormat = Exclude<ReadingFormat, 'pdf'>;
-export class ReadingParseError extends Error {
-  constructor(public code: 'invalid_file' | 'no_text' | 'text_too_large' | 'unsupported_encoding') { super(code); }
-}
 const localName = (name: string) => name.split(':').at(-1)!.toLowerCase();
 const isTag = (node: HtmlNode): node is HtmlNode & { name: string; attribs: Record<string, string>; children: HtmlNode[] } => 'name' in node && 'attribs' in node;
 const elements = (nodes: HtmlNode[], tag: string) => DomUtils.findAll(node => localName(node.name) === tag, nodes);
@@ -26,16 +21,6 @@ function plainText(node: HtmlNode): string {
   if (isTag(node) && localName(node.name) === 'br') return '\n';
   if ('data' in node && node.type === 'text') return node.data;
   return 'children' in node ? node.children.map(plainText).join('') : '';
-}
-function validate(content: ReadableContent): ReadableContent {
-  if (!content.blocks.length) throw new ReadingParseError('no_text');
-  if (content.blocks.length > readingConfig.maxParagraphs || content.blocks.reduce((sum, block) => sum + block.text.length + (block.markdown?.length || 0), 0) > readingConfig.maxTextCharacters) throw new ReadingParseError('text_too_large');
-  let paragraph = 0, image = 0;
-  content.blocks.forEach(block => {
-    if (block.kind === 'image') block.id = `image-${++image}`;
-    else { block.paragraph = ++paragraph; block.id = `p-${paragraph}`; }
-  });
-  return content;
 }
 export function decodeReadingText(bytes: Uint8Array): string {
   try {
@@ -77,6 +62,8 @@ function epubBlocks(html: string, href: string, addAsset: (path: string) => void
   const dom = parseDocument(html, { decodeEntities: true });
   const body = elements(dom.children, 'body')[0];
   const blocks: ReadingBlock[] = [];
+  let tableIndex = 0;
+  const tableIds = new Map<HtmlNode, string>();
   function add(text: string, kind: ReadingBlock['kind'] = 'paragraph', level?: number) {
     text = kind === 'code' ? text.trim() : clean(text);
     if (text) blocks.push({ id: '', text, kind, level, href });
@@ -105,7 +92,20 @@ function epubBlocks(html: string, href: string, addAsset: (path: string) => void
       if (tag === 'img' || tag === 'image' || tag === 'svg') { flush(); images([node]); continue; }
       if (ignoredTags.has(tag) || 'hidden' in node.attribs || node.attribs['aria-hidden'] === 'true') continue;
       if (/^h[1-6]$/.test(tag) || ['p', 'pre', 'li', 'dt', 'dd', 'blockquote', 'tr'].includes(tag)) {
-        flush(); add(plainText(node), /^h[1-6]$/.test(tag) ? 'heading' : tag === 'pre' ? 'code' : 'paragraph', /^h[1-6]$/.test(tag) ? Number(tag[1]) : undefined); images(node.children);
+        flush(); add(plainText(node), /^h[1-6]$/.test(tag) ? 'heading' : tag === 'pre' ? 'code' : 'paragraph', /^h[1-6]$/.test(tag) ? Number(tag[1]) : undefined);
+        if (tag === 'tr' && clean(plainText(node)) && blocks.at(-1)?.kind === 'paragraph' && blocks.at(-1)?.text === clean(plainText(node))) {
+          let table: HtmlNode | null = node.parent;
+          while (table && (!isTag(table) || localName(table.name) !== 'table')) table = table.parent;
+          if (table) {
+            if (!tableIds.has(table)) tableIds.set(table, `${href}:table-${++tableIndex}`);
+            blocks.at(-1)!.table = { id: tableIds.get(table)!, cells: node.children.filter(cell => isTag(cell) && ['td', 'th'].includes(localName(cell.name))).map(cell => {
+              const element = cell as HtmlNode & { name: string; attribs: Record<string, string> };
+              const span = (value: string) => Math.min(1000, Math.max(1, Number.parseInt(value) || 1));
+              return { text: clean(plainText(cell)), header: localName(element.name) === 'th', colSpan: span(element.attribs.colspan), rowSpan: span(element.attribs.rowspan) };
+            }) };
+          }
+        }
+        images(node.children);
       } else if (['div', 'section', 'article', 'main', 'ul', 'ol', 'table', 'tbody', 'header', 'footer', 'figure', 'figcaption'].includes(tag)) {
         flush(); walk(node.children);
       } else { inline += plainText(node); images(node.children); }
@@ -167,6 +167,7 @@ function markdownText(node: MarkdownNode): string {
 }
 const markdownParser = unified().use(remarkParse);
 export function parseReadableDocument(bytes: Uint8Array, format: TextFormat, title: string): ReadableContent {
+  if (format === 'docx') return parseReadableDocx(bytes, title);
   if (format === 'epub') return parseReadableEpub(bytes, title);
   const text = decodeReadingText(bytes);
   if (format === 'txt') return validate({ title, blocks: text.split(/\n[\t ]*\n+/).filter(part => part.trim()).map(part => ({ id: '', text: part.trim(), kind: 'paragraph' })) });

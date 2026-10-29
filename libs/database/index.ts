@@ -35,7 +35,7 @@ export { creditTransaction } from './schema/credit-transaction'
 export { commission } from './schema/commission'
 export { withdrawal } from './schema/withdrawal'
 export { blogPost } from './schema/blog-post'
-export { readingBook, readingCard, readingDocument } from './schema/reading'
+export { readingBook, readingCard, readingDocument, readingImportSnapshot } from './schema/reading'
 
 // Build a schema object for drizzle() initialization from proxy exports.
 // Proxy modules return the correct dialect's tables at runtime.
@@ -47,14 +47,14 @@ import { creditTransaction as _creditTransaction } from './schema/credit-transac
 import { commission as _commission } from './schema/commission'
 import { withdrawal as _withdrawal } from './schema/withdrawal'
 import { blogPost as _blogPost } from './schema/blog-post'
-import { readingBook as _readingBook, readingCard as _readingCard, readingDocument as _readingDocument } from './schema/reading'
+import { readingBook as _readingBook, readingCard as _readingCard, readingDocument as _readingDocument, readingImportSnapshot as _readingImportSnapshot } from './schema/reading'
 
 const _schema = {
   user: _user, account: _account, session: _session, verification: _verification,
   order: _order, subscription: _subscription, creditTransaction: _creditTransaction,
   commission: _commission, withdrawal: _withdrawal,
   blogPost: _blogPost,
-  readingBook: _readingBook, readingCard: _readingCard, readingDocument: _readingDocument,
+  readingBook: _readingBook, readingCard: _readingCard, readingDocument: _readingDocument, readingImportSnapshot: _readingImportSnapshot,
 }
 
 // ---------------------------------------------------------------------------

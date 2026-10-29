@@ -1,3 +1,4 @@
+import { referenceFor, type ReadingImportSnapshot } from './import-model';
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
@@ -59,9 +60,15 @@ export class ReadingWorkspace {
     this.files.set(document.id, managed);
     return managed;
   }
-  private async readContent(file: File, document: ReadingDocument, resources: CachedReadingResource[] = [], path = file.name) {
+  private async readContent(file: File, document: ReadingDocument, resources: CachedReadingResource[] = [], path = file.name, snapshot?: ReadingImportSnapshot | null) {
+    if (document.import && (!snapshot || snapshot.snapshotId !== document.import.snapshotId || snapshot.documentId !== document.id || snapshot.modelVersion !== 1)) throw new Error('Import snapshot unavailable');
     const { parseReadableDocument } = await import('./text-parser');
-    const content = parseReadableDocument(new Uint8Array(await file.arrayBuffer()), document.format as Exclude<ReadingDocument['format'], 'pdf'>, file.name.replace(/\.[^.]+$/, ''));
+    let content: ReadableContent;
+    if (snapshot && document.format !== 'epub' && document.format !== 'docx') content = structuredClone(snapshot.content);
+    else {
+      try { content = parseReadableDocument(new Uint8Array(await file.arrayBuffer()), document.format as Exclude<ReadingDocument['format'], 'pdf'>, file.name.replace(/\.[^.]+$/, '')); }
+      catch (error) { if (!snapshot) throw error; content = structuredClone(snapshot.content); }
+    }
     if (document.format === 'markdown') {
       content.basePath = path;
       const available = new Map(resources.map(resource => [resource.path, resource]));
@@ -72,7 +79,8 @@ export class ReadingWorkspace {
         if (resource && resolved && !content.assets[resolved]) content.assets[resolved] = { type: resource.type, bytes: new Uint8Array(await resource.blob.arrayBuffer()) };
       }
     }
-    return content;
+    // Hydrate images from the original file, but use the persisted text and locators.
+    return snapshot ? { ...content, ...snapshot.content } : content;
   }
   async openFolder(files: File[]) {
     const documents = files.filter(file => readingFormat(file.name) === 'markdown');
@@ -96,13 +104,13 @@ export class ReadingWorkspace {
             if (this.current(token)) this.error = errors[code] || 'openFailed';
             continue;
           }
-          const data = await response.json() as { document: ReadingDocument; scope: Scope };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
           const existing = this.files.get(data.document.id);
           if (existing && !resources.length) { this.activeId = data.document.id; continue; }
           const path = file.webkitRelativePath || file.name;
-          const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path);
+          const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path, data.snapshot);
           if (!this.current(token)) return;
           let cacheId: string | null = null;
           try { cacheId = await cacheReadingFile(file, data.document.id, { path, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
@@ -148,17 +156,17 @@ export class ReadingWorkspace {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); continue;
           }
-          const response = await fetch(`/api/reading/documents/${file.documentId}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          const response = await fetch(`/api/reading/documents/${file.documentId}${readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
           if (!this.current(token)) return;
           if (response.status === 404) {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); this.error = 'restoreFailed'; continue;
           }
           if (!response.ok) throw new Error('Restore failed');
-          const data = await response.json() as { document: ReadingDocument; scope: Scope };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null };
           if (!this.current(token)) return;
           const restoredFile = new File([file.blob], file.name, { type: file.type });
-          const content = data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path);
+          const content = data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path, data.snapshot);
           if (!this.current(token)) return;
           this.add(data.document, restoredFile, data.scope, id, true, content);
           this.emit();
@@ -201,6 +209,7 @@ export class ReadingWorkspace {
       if (!valid()) return;
       const cards: ReadingCard[] = data.questions.map((item: { question: string; referenceAnswer: string }, offset: number) => ({
         id: crypto.randomUUID(), createdAt: new Date().toISOString(), question: item.question, referenceAnswer: item.referenceAnswer || noReference,
+        ...(file.session.document.import ? { sourceReference: referenceFor(file.session.document.import.snapshotId, file.session.document.format, file.view.content, page, top) } : {}),
         sourceText, page, top: top + offset * 30, answer: '', submitted: false, showReference: false, favorite: true, closed: false,
       }));
       file.session.update({ ...file.session.document.state, cards: [...file.session.document.state.cards, ...cards] }, true);

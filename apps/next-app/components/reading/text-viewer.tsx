@@ -44,7 +44,7 @@ export function TextViewer({ content, currentPage, scale, pageRequest, onPageCha
   useEffect(() => {
     const urls: Record<string, string> = {};
     for (const [path, asset] of Object.entries(content.assets || {})) urls[path] = URL.createObjectURL(new Blob([new Uint8Array(asset.bytes)], { type: asset.type }));
-    setAssetUrls(urls);
+    setAssetUrls(previous => !Object.keys(urls).length && !Object.keys(previous).length ? previous : urls);
     return () => { Object.values(urls).forEach(url => URL.revokeObjectURL(url)); };
   }, [content]);
   const [highlighted, setHighlighted] = useState<number | null>(null);
@@ -125,10 +125,20 @@ export function TextViewer({ content, currentPage, scale, pageRequest, onPageCha
     </div>
     <div className="text-reader-scroll" ref={host} tabIndex={0} aria-label={text.textViewerLabel} onMouseUp={selectText} onKeyUp={selectText} onTouchEnd={selectText}>
       <article className="text-reader-document" style={{ fontSize: `${scale / 1.25 * 18}px` }}>
-        {content.blocks.map(block => <section key={block.id} id={`reading-paragraph-${block.id}`} data-paragraph={block.paragraph} data-testid={block.paragraph ? "reading-paragraph" : "reading-image-block"} className={`text-reader-block${highlighted === block.paragraph ? ' source-highlight' : ''}`}>
-          <BlockContent block={block} urls={assetUrls} basePath={content.basePath}/>
-          <div className="text-reader-markers">{(markersByParagraph.get(block.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>♥</button>)}</div>
-        </section>)}
+        {content.blocks.map((block, index) => {
+          if (block.table && content.blocks[index - 1]?.table?.id === block.table.id) return null;
+          const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>♥</button>)}</div>;
+          if (block.table) {
+            const rows: ReadingBlock[] = [];
+            for (let i = index; i < content.blocks.length && content.blocks[i].table?.id === block.table.id; i++) rows.push(content.blocks[i]);
+            return <div key={block.id} className="text-reader-table"><table><tbody>{rows.map(row => <tr key={row.id} id={`reading-paragraph-${row.id}`} data-paragraph={row.paragraph} data-testid="reading-paragraph" className={highlighted === row.paragraph ? 'source-highlight' : undefined}>
+              {row.table!.cells.map((cell, i) => createElement(cell.header ? 'th' : 'td', { key: i, colSpan: cell.colSpan, rowSpan: cell.rowSpan }, cell.text, cell.images?.map((image, index) => <ReaderImage key={index} image={image} urls={assetUrls}/>), i === 0 ? markerButtons(row) : null))}
+            </tr>)}</tbody></table></div>;
+          }
+          return <section key={block.id} id={`reading-paragraph-${block.id}`} data-paragraph={block.paragraph} data-testid={block.paragraph ? "reading-paragraph" : "reading-image-block"} className={`text-reader-block${highlighted === block.paragraph ? ' source-highlight' : ''}`}>
+            <BlockContent block={block} urls={assetUrls} basePath={content.basePath}/>{markerButtons(block)}
+          </section>;
+        })}
       </article>
     </div>
   </div>;

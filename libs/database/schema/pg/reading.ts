@@ -12,3 +12,12 @@ export const readingDocument = pgTable("reading_document", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+// One immutable import per file identity. A future refreshed web document gets a new identity.
+export const readingImportSnapshot = pgTable("reading_import_snapshot", {
+  documentId: text("document_id").primaryKey().references(() => readingDocument.id, { onDelete: "cascade" }),
+  snapshotId: text("snapshot_id").notNull(),
+  parserId: text("parser_id").notNull(), parserVersion: text("parser_version").notNull(),
+  modelVersion: integer("model_version").notNull(), payload: jsonb("payload").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

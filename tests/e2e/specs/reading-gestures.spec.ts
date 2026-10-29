@@ -1,13 +1,14 @@
+import { readingDocx } from '../fixtures/reading-docx';
 import { test, expect } from '@playwright/test';
 import { readingEpub, readingMarkdown, readingTxt } from '../fixtures/reading-text';
 import { readingIllustration } from '../fixtures/reading-images';
 
-for (const format of ['epub', 'markdown', 'txt'] as const) {
+for (const format of ['epub', 'markdown', 'txt', 'docx'] as const) {
   test(`${format}: zoom gestures affect only the reader and survive refresh`, async ({ page }) => {
     await page.route('https://example.invalid/tracker.png', route => route.fulfill({ contentType: 'image/svg+xml', body: readingIllustration }));
     await page.goto('/zh-CN');
     const title = `Gestures ${format} ${Date.now()}`;
-    const buffer = format === 'epub' ? readingEpub(title) : format === 'markdown' ? readingMarkdown(title) : readingTxt(title);
+    const buffer = format === 'docx' ? readingDocx(title) : format === 'epub' ? readingEpub(title) : format === 'markdown' ? readingMarkdown(title) : readingTxt(title);
     await expect(page.getByTestId('reading-file').first()).toBeEnabled();
     await page.getByTestId('reading-file').first().setInputFiles({ name: `gestures.${format === 'markdown' ? 'md' : format}`, mimeType: 'application/octet-stream', buffer });
     const reader = page.locator('.text-reader-scroll');

@@ -6,3 +6,5 @@ const impl = (getDialect() === "sqlite" || getDialect() === "d1" ? sqlite : pg) 
 export const readingBook = impl.readingBook; export const readingCard = impl.readingCard;
 
 export const readingDocument = impl.readingDocument;
+
+export const readingImportSnapshot = impl.readingImportSnapshot;

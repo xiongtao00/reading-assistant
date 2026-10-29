@@ -1234,3 +1234,51 @@ Verify 使用 Playwright 实际 Ctrl+wheel 走查三种文件，正文从 18px �
 ```bash
 E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright test --config=tests/e2e/playwright.config.ts reading-gestures.spec.ts reading-images.spec.ts reading-formats.spec.ts reading-persistence.spec.ts pdf-selection.spec.ts
 ```
+
+## 统一导入模型（第 1 步，Next 阅读器）
+
+验收场景（实现前定义）：
+- PDF、EPUB、Markdown、TXT 继续使用原文件身份、段落编号与阅读位置；旧问答无需迁移即可恢复。
+- 首次打开保存不可变的正文快照、来源文件信息、模型/解析器版本与资源清单；再次打开/刷新使用同一快照，不随解析器改变。
+- EPUB 表格保留单元格、表头和合并信息，同时保留原来的行段落定位；图片和缩放保持可用。
+- 新问答引用快照和稳定定位；旧问答保留 page/top；另一用户不能读取快照或写入跨文档引用。
+- 自动保存只更新问答/阅读状态，不覆盖导入快照；原始图片二进制继续由原文件与浏览器缓存提供。
+- 本阶段不开放 DOCX/DOC/MOBI/网址入口。Nuxt/TanStack 保持模板范围，验证构建兼容。
+
+结果（2026-10-29）：通过。
+
+| 验证 | 结果 |
+|---|---|
+| 阅读单元测试 `pnpm exec vitest run tests/reading-*.test.ts` | 41/41 |
+| Next Chromium：imports / formats / images / gestures / persistence / pdf-selection | 47/47 |
+| Next / Nuxt / TanStack typecheck | 全部通过 |
+| Next / Nuxt / TanStack build | 全部通过 |
+| TanStack CF build + Wrangler 7003 `/en` | 通过，HTTP 200，无 SSR 错误 |
+| SQLite 幂等建表，重复执行 setup | 通过 |
+| 当前配置 PostgreSQL 增量 setup | 已应用，原数据保留 |
+| Playwright 浏览器巡视 | 表格合并、选文、引用及答案刷新恢复通过，无 pageerror |
+
+测试使用 `/private/tmp/reading-imports-e2e.sqlite` 和独立 7002 端口；AI 返回仅在浏览器测试中替身，不消耗模型额度。结束后恢复原配置的 Next 构建，关闭自建服务器。Nuxt/TanStack 按已授权范围未新增阅读器，所以不运行不存在的阅读器 E2E。原有构建警告（Next middleware/urllib、Nuxt sourcemap、TanStack 大包提示）仍存在，未出现新阻断错误。实现说明见 `docs/implementation/reading-import-model.md`。
+
+## DOCX 阅读（第 2 步，Next 阅读器）
+
+验收场景（实现前定义）：
+- .docx / .DOCX 可从普通文件入口、多文件入口打开；PDF、EPUB、Markdown、TXT 保持兼容，.doc/.mobi 仍不开放。
+- 按正文顺序显示标题、中文、段落、换行和列表；读取内嵌图片，表格包含表头、单元格及横纵合并，单元格中的图片也能显示。
+- 正文和表格选文均能生成问题、填写/提交答案、查看参考答案、收藏、关闭/重新打开、返回原文。
+- 阅读区缩放不影响侧栏或整页；阅读位置、缩放、问答和图片在刷新/重命名打开后恢复，引用绑定同一快照。
+- 损坏、空白、超过解压限制的 DOCX 明确提示，失败不覆盖正在阅读的文档；不请求文档中的外链图片，不执行嵌入内容。
+- 快照资源清单记录图片但不存二进制，DOCX 图片仍从原文件/IndexedDB 恢复；用户隔离和自动保存继续复用现有流程。
+
+结果（2026-10-29）：通过。
+
+| 验证 | 结果 |
+|---|---|
+| 阅读单元测试 `pnpm exec vitest run tests/reading-*.test.ts` | 49/49 |
+| Chromium DOCX / imports / formats / images / gestures / persistence / pdf-selection | 52/52 |
+| Next / Nuxt / TanStack typecheck + build | 全部通过 |
+| TanStack CF build + 本地 7003 `/en` | 通过，HTTP 200，无 SSR 错误 |
+| Playwright 实际浏览器巡视 | DOCX 图片、合并表格、表格选文、提交答案和刷新恢复通过，无 pageerror |
+| 独立 python-docx 交叉验证 | 夹具可读，独立生成的 DOCX 标题、继承列表编号、图片、横纵合并表格及单元格图片均可解析 |
+
+使用独立 `/private/tmp/reading-docx-e2e.sqlite` 与 7002 端口。浏览器测试以替身提供 AI 返回，不调用付费模型；实际 AI/权限/计费沿用现有问答接口。没有新增数据库迁移、依赖或环境变量。Nuxt/TanStack 按已授权范围仍为模板站，不运行不存在的阅读器 E2E。构建保留原有 Next middleware/urllib、Nuxt sourcemap/外部未使用导入、TanStack chunk size 提示，无新增阻断错误。测试结束关闭自建服务器，恢复原环境 Next 构建。详见 `docs/implementation/reading-import-model.md` DOCX 章节。

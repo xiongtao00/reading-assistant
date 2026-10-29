@@ -16,6 +16,7 @@ export function resolveReadingImagePath(base: string, href: string): string | nu
   return parts.join('/');
 }
 export function readingImageSource(src: string, resources: Record<string, string>, base = ''): string | undefined {
+  if (src.startsWith('reading-asset:')) return resources[src.slice('reading-asset:'.length)];
   if (src.startsWith('epub-asset:')) return resources[src.slice('epub-asset:'.length)];
   if (/^https?:\/\//i.test(src)) {
     try { const url = new URL(src); return url.username || url.password ? undefined : url.href; } catch { return undefined; }

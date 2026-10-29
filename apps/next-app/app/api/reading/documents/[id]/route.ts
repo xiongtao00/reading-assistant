@@ -1,3 +1,4 @@
+import { getReadingImport } from '@libs/reading/imports';
 import { z } from 'zod';
 import { getReadingDocument, saveReadingDocument } from '@libs/reading/documents';
 import { readingStateSchema } from '@libs/reading/session';
@@ -14,7 +15,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   try {
     const access = await resolve(request, context.params);
     const document = access && await getReadingDocument(access.owner.id, access.id);
-    return document ? readingJson({ document, scope: access!.owner.scope }) : readingJson({ code: 'not_found' }, 404);
+    return document ? readingJson({ document, scope: access!.owner.scope, ...(new URL(request.url).searchParams.get('snapshot') === '1' ? { snapshot: await getReadingImport(access!.owner.id, access!.id) } : {}) }) : readingJson({ code: 'not_found' }, 404);
   } catch (error) { console.error('reading load failed', error); return readingJson({ code: 'storage_unavailable' }, 503); }
 }
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -29,7 +30,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     if (!access) return readingJson({ code: 'not_found' }, 404);
     const result = await saveReadingDocument(access.owner.id, access.id, parsed.data.revision, parsed.data.state);
     return result.status === 'saved' ? readingJson({ document: result.document })
-      : readingJson({ code: result.status }, result.status === 'conflict' ? 409 : 404);
+      : readingJson({ code: result.status }, result.status === 'conflict' ? 409 : result.status === 'invalid_reference' ? 400 : 404);
   } catch (error) {
     if (error instanceof SyntaxError) return readingJson({ code: 'invalid_request' }, 400);
     console.error('reading save failed', error); return readingJson({ code: 'storage_unavailable' }, 503);

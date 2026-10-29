@@ -173,3 +173,13 @@ Ctrl+wheel 使用事件坐标；触屏双指使用中点；Safari 手势使用�
 `reader-gestures.ts` 是 PDF 与文本阅读器共用的原生手势控制器，旧 `pdf-gestures.ts` 保留兼容导出。TextViewer 使用 ref 同步读取/更新比例，处理 Ctrl+wheel、Safari gesture 与触屏双指，在边界仍 preventDefault，避免浏览器整页缩放；仅在正文滚动容器注册非 passive 监听，卸载时释放，普通滚轮、单指和阅读区外事件保留默认行为。正文 touch-action 为 pan-x pan-y，缩放仍复用字体比例及原有段落位置补偿和保存流程。
 
 2026-10-27 验证：37 项阅读单元测试、45 项 Chromium 阅读回归通过，三端类型检查及构建通过。真实 Ctrl+wheel 在三种格式中只改变正文字体，页面比例和侧栏尺寸不变；Safari/触屏事件分支通过合成事件验证。无需数据库迁移或新增环境变量。
+
+### 统一导入模型
+
+第 1 步已加入不可变正文快照、来源元数据、解析器/模型版本、EPUB 表格单元格信息和快照引用。原格式及旧问答继续兼容。新增存储迁移与恢复机制见 [reading-import-model.md](./reading-import-model.md)。2026-10-29 验证：41 项阅读单元测试、47 项 Chromium 回归、三端类型检查/构建以及 CF 预览通过。
+
+### DOCX 阅读
+
+第 2 步开放 DOCX 正文、内嵌图片和表格，以及现有的完整问答/恢复流程。共享解析器和兼容边界见 [reading-import-model.md](./reading-import-model.md#第-2-步docx2026-10-29)。继续只扩展 Next 阅读器；Nuxt/TanStack 保持模板站范围。
+
+2026-10-29 DOCX 验证：49 项阅读单元测试、52 项 Chromium 回归、三端 typecheck/build 与 CF HTTP 200 通过。DOCX 使用流式排版，正文、内嵌图片、表格和问答恢复可用，复杂 Word 打印布局不在支持范围。

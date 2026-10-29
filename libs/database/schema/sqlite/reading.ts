@@ -12,3 +12,12 @@ export const readingDocument = sqliteTable("reading_document", {
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 });
+
+// One immutable import per file identity. A future refreshed web document gets a new identity.
+export const readingImportSnapshot = sqliteTable("reading_import_snapshot", {
+  documentId: text("document_id").primaryKey().references(() => readingDocument.id, { onDelete: "cascade" }),
+  snapshotId: text("snapshot_id").notNull(),
+  parserId: text("parser_id").notNull(), parserVersion: text("parser_version").notNull(),
+  modelVersion: integer("model_version").notNull(), payload: text("payload", { mode: "json" }).notNull(),
+  createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+});

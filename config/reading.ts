@@ -10,10 +10,10 @@ export const readingConfig = {
   guestCookieMaxAge: 365 * 24 * 60 * 60,
 };
 
-export type ReadingFormat = 'pdf' | 'epub' | 'markdown' | 'txt';
-export const readingFileAccept = '.pdf,.epub,.md,.markdown,.txt';
+export type ReadingFormat = 'pdf' | 'epub' | 'markdown' | 'txt' | 'docx';
+export const readingFileAccept = '.pdf,.epub,.md,.markdown,.txt,.docx';
 export function readingFormat(name: string): ReadingFormat | null {
   const extension = name.toLowerCase().match(/\.([^.]+)$/)?.[1];
   if (extension === 'md' || extension === 'markdown') return 'markdown';
-  return extension === 'pdf' || extension === 'epub' || extension === 'txt' ? extension : null;
+  return extension === 'pdf' || extension === 'epub' || extension === 'txt' || extension === 'docx' ? extension : null;
 }

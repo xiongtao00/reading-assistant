@@ -19,7 +19,7 @@ function epub(chapters: Record<string, string | Uint8Array> = {}) {
 describe('readable document parsing', () => {
   it('recognizes all supported extensions case-insensitively', () => {
     expect(['a.PDF','a.EPUB','a.MD','a.markdown','a.TXT'].map(readingFormat)).toEqual(['pdf','epub','markdown','markdown','txt']);
-    expect(readingFormat('a.docx')).toBeNull();
+    expect(readingFormat('a.docx')).toBe('docx'); expect(readingFormat('a.doc')).toBeNull();
   });
   it('reads EPUB spine order, entities, short Chinese paragraphs and chapter locations', () => {
     const result = parseReadableEpub(epub(), 'fallback');
@@ -28,6 +28,13 @@ describe('readable document parsing', () => {
     expect(result.blocks[1]).toMatchObject({ id: 'p-2', href: 'OPS/first.xhtml', chapter: '第一章' });
     expect(result.blocks[5].href).toBe('OPS/parts/second.xhtml');
     expect(parseReadableEpub(epub(), 'fallback').blocks).toEqual(result.blocks);
+  });
+  it('preserves EPUB row locators while retaining table cells and spans', () => {
+    const result = parseReadableEpub(epub({ 'OPS/first.xhtml': '<html><body><h1>Table</h1><table><tbody><tr><th colspan="2">Header</th></tr><tr><td rowspan="2">A</td><td>B</td></tr><tr><td>C</td></tr></tbody></table><p>After table</p></body></html>' }), 'table');
+    expect(result.blocks.slice(0, 5).map(block => [block.id, block.text])).toEqual([['p-1','Table'],['p-2','Header'],['p-3','AB'],['p-4','C'],['p-5','After table']]);
+    expect(result.blocks[1].table?.cells).toEqual([{ text: 'Header', header: true, colSpan: 2, rowSpan: 1 }]);
+    expect(result.blocks[2].table?.cells[0]).toMatchObject({ text: 'A', rowSpan: 2 });
+    expect(result.blocks[1].table?.id).toBe(result.blocks[3].table?.id);
   });
   it('rejects corrupt, missing chapters, path traversal and empty EPUBs', () => {
     expect(() => parseReadableEpub(bytes('broken'), 'bad')).toThrow('invalid_file');

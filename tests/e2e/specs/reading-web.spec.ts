@@ -61,7 +61,7 @@ for (const selection of ['body', 'table']) {
     await card.getByRole('button', { name: '提交答案', exact: true }).click();
     await card.getByRole('button', { name: '查看答案', exact: true }).click();
     await card.getByRole('button', { name: `原文第 ${paragraph} 段`, exact: true }).click();
-    await expect(target).toHaveClass(/source-highlight/);
+    await expect(page.locator('.text-reader-scroll')).toHaveAttribute('data-focus-highlights', '1');
     const boxes = await page.locator('.simple-header,.qa-pane').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
     const reader = page.locator('.text-reader-scroll'); await reader.evaluate(root => root.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, ctrlKey: true, bubbles: true, cancelable: true })));
     await expect.poll(() => page.locator('.text-reader-document').evaluate(element => parseFloat(getComputedStyle(element).fontSize) * Number(getComputedStyle(element).zoom))).toBeGreaterThan(18);

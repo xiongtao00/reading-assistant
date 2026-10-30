@@ -68,9 +68,11 @@ for (const format of ['epub', 'markdown', 'txt'] as const) {
     await scrollToParagraph(page, 20);
     await expect.poll(async () => (await saved(page)).state.currentPage).toBe(20);
     await card.getByRole('button', { name: '原文第 2 段', exact: true }).click();
-    await expect(page.locator('[data-paragraph="2"]')).toHaveClass(/source-highlight/);
-    const relativeTop = await page.locator('[data-paragraph="2"]').evaluate(block => block.getBoundingClientRect().top - block.closest('.text-reader-scroll')!.getBoundingClientRect().top);
-    expect(relativeTop).toBeCloseTo(24, 0);
+    await expect(page.locator('.text-reader-scroll')).toHaveAttribute('data-focus-highlights', '1');
+    await expect.poll(() => page.evaluate(() => {
+      const range = [...(CSS as any).highlights.get('reading-focus')][0] as Range;
+      return range.getBoundingClientRect().top - document.querySelector('.text-reader-scroll')!.getBoundingClientRect().top;
+    })).toBeCloseTo(24, 0);
     await card.getByRole('button', { name: '关闭问题卡片' }).click();
     await expect(card).toHaveCount(0);
     await page.locator('[data-paragraph="2"]').getByRole('button', { name: '打开问答卡片' }).click();

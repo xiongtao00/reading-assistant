@@ -9,8 +9,10 @@ import { readingFileAccept, type ReadingCard } from "@libs/reading/session";
 
 import { completeWebUrl } from "@libs/reading/web-url";
 
+import { AnswerInput } from "@/components/reading/answer-input";
 import { SelectionMenu } from "@/components/reading/selection-menu";
-import type { SourceRange } from "@libs/reading/source-highlight";
+import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
+const ReadingMarkdown = dynamic(() => import("@/components/reading/reading-markdown").then(module => module.ReadingMarkdown));
 const ManualQuestionCard = dynamic(() => import("@/components/reading/manual-question-card").then(module => module.ManualQuestionCard));
 
 const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then(module => module.TextViewer));
@@ -35,7 +37,7 @@ export default function Home() {
   const webDialog = useRef<HTMLDialogElement>(null);
   function openWebDialog() { setWebUrl(''); webDialog.current?.showModal(); }
   const [workspace, setWorkspace] = useState(emptyWorkspace);
-  const [pageRequest, setPageRequest] = useState<{ documentId: string; page: number; request: number } | null>(null);
+  const [pageRequest, setPageRequest] = useState<{ documentId: string; page: number; request: number; sources?: SourceHighlight[] } | null>(null);
   const [selectionMenu, setSelectionMenu] = useState<{ x: number; y: number; fileId: string } | null>(null);
   const pointer = useRef({ x: 0, y: 0, time: 0 });
   const dismissSelection = useCallback(() => setSelectionMenu(null), []);
@@ -63,6 +65,7 @@ export default function Home() {
     if (!value.trim() || !rect) return;
     setSelectionMenu({ fileId, x: Date.now() - pointer.current.time < 500 && pointer.current.x ? pointer.current.x : rect.right, y: Date.now() - pointer.current.time < 500 && pointer.current.y ? pointer.current.y : rect.bottom });
   }
+  const questionHighlights = cards.filter(card => card.favorite).flatMap(card => (card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }]).map(source => ({ ...source, mode: card.mode })));
   const manualMarks = reading?.document.state.marks || [];
   const markHighlights = manualMarks.flatMap(mark => mark.sourceRanges?.length ? mark.sourceRanges : [{ page: mark.page, text: mark.sourceText }]);
   const selectionMarked = manualMarks.some(mark => mark.page === file?.selectionPage && mark.sourceText === selectedText && JSON.stringify(mark.sourceRanges) === JSON.stringify(file?.selectedRanges));
@@ -81,10 +84,12 @@ export default function Home() {
       window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener('beforeunload', leave);
     };
   }, []);
-  function navigateToPage(page: number) {
+  function locateCard(card: ReadingCard) {
     if (!fileId) return;
+    const sources = card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }];
+    const page = sources[0].page;
     manager.current?.updateState({ currentPage: page }, false, fileId);
-    setPageRequest(previous => ({ documentId: fileId, page, request: (previous?.request || 0) + 1 }));
+    setPageRequest(previous => ({ documentId: fileId, page, sources, request: (previous?.request || 0) + 1 }));
   }
   function updateCard(id: string, update: Partial<ReadingCard>, immediate = false) { manager.current?.updateCard(id, update, immediate); }
   function markerClick(index: number) {
@@ -96,9 +101,9 @@ export default function Home() {
       requestAnimationFrame(() => document.getElementById(`question-card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }
   }
-  const input = () => <input data-testid="reading-file" type="file" accept={readingFileAccept} multiple disabled={loading}
+  const input = () => <input aria-label={text.addFiles} data-testid="reading-file" type="file" accept={readingFileAccept} multiple disabled={loading}
     onChange={event => { void manager.current?.open(Array.from(event.target.files || [])); event.target.value = ''; }} />;
-  const folderInput = () => <input data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading}
+  const folderInput = () => <input aria-label={text.openFolder} data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading}
     onChange={event => { void manager.current?.openFolder(Array.from(event.target.files || [])); event.target.value = ''; }} />;
   return <main onMouseUpCapture={event => { pointer.current = { x: event.clientX, y: event.clientY, time: Date.now() }; }} className="simple-reader reading-workspace" data-format={reading?.document.format}>
     {selectionMenu && selectionMenu.fileId === fileId && !loading && <SelectionMenu point={selectionMenu} marked={selectionMarked} busy={!!generating || !!file?.answeringId || reading?.status === 'conflict'} dismiss={dismissSelection} action={value => {
@@ -160,9 +165,9 @@ export default function Home() {
           </div>;
         })}
       </div>
-      <label className="upload-button reading-add-files" title={text.addFiles}><FileUp size={14}/><span className="reading-action-label">{text.addFiles}</span>{input()}</label>
-      <button type="button" className="upload-button reading-add-files" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={14}/><span className="reading-action-label">{text.openWeb}</span></button>
-      <label className="upload-button reading-add-files" title={text.openFolder}><FolderOpen size={14}/><span className="reading-action-label">{text.openFolder}</span>{folderInput()}</label>
+      <label className="upload-button reading-add-files reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label>
+      <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button>
+      <label className="upload-button reading-add-files reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label>
     </div>}
     <div className="reader-columns" role={workspace.activeId ? 'tabpanel' : undefined} id={workspace.activeId ? `reading-panel-${workspace.activeId}` : undefined} aria-labelledby={workspace.activeId ? `reading-tab-${workspace.activeId}` : undefined}>
       <section className="pdf-pane">
@@ -171,15 +176,15 @@ export default function Home() {
         {pending ? <div className="reading-load-panel" data-testid="reading-load-panel" data-state={pending.status}><strong>{pending.name}</strong>
           {pending.status === 'loading' ? <><LoaderCircle size={24} className="reading-tab-spinner"/><p role="status">{text.loadingDocument}</p><button type="button" onClick={() => manager.current?.cancelLoad(pending.id)}>{text.stopLoading}</button></> : <><FileUp size={26}/><p role={pending.error ? 'alert' : 'status'}>{pending.error ? text[pending.error] : text.loadCancelled}</p><button type="button" disabled={loading} onClick={() => void manager.current?.retryLoad(pending.id)}>{text.retryLoad}</button></>}
         </div> : <>{error && <div className="reading-load-error" data-testid="reading-load-error"><p role="alert">{error}</p>{file?.web && <button type="button" disabled={loading} onClick={() => void openWeb(file.web!.sourceUrl, file.id)}>{text.refetchWeb}</button>}</div>}
-        {previewUrl && reading ? isPdf ? <PdfViewer marks={markHighlights} highlights={cards.filter(card => card.favorite).flatMap(card => card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }])} key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale} pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined}
+        {previewUrl && reading ? isPdf ? <PdfViewer marks={markHighlights} highlights={questionHighlights} key={reading.document.id} src={previewUrl} currentPage={currentPage} scale={scale} pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined}
           onScaleChange={onScaleChange} onPageChange={onPageChange}
           onTextSelect={selectText}
-          markers={cards.map((card, index) => ({ page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
-          onMarkerClick={markerClick}/> : file?.content ? <TextViewer marks={markHighlights} documentId={reading.document.id} highlights={cards.filter(card => card.favorite).flatMap(card => card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }])} key={reading.document.id} onOpenLink={file.web ? url => { void openWeb(url); } : undefined} content={file.content} currentPage={currentPage} scale={scale}
+          markers={cards.map((card, index) => ({ source: card.sourceRanges?.[0] || { page: card.page, text: card.sourceText }, mode: card.mode, page: card.page, index, top: card.top, active: card.favorite, open: card.favorite && !card.closed }))}
+          onMarkerClick={markerClick}/> : file?.content ? <TextViewer marks={markHighlights} documentId={reading.document.id} highlights={questionHighlights} key={reading.document.id} onOpenLink={file.web ? url => { void openWeb(url); } : undefined} content={file.content} currentPage={currentPage} scale={scale}
             pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
             onTextSelect={selectText}
-            markers={cards.map((card, index) => ({ page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null
-          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><div className="reading-empty-actions"><label className="empty-upload">{text.chooseFile}{input()}</label><button type="button" className="empty-upload" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={14}/><span className="reading-action-label">{text.openWeb}</span></button><label className="empty-upload">{text.openFolder}{folderInput()}</label></div></div>}</>}
+            markers={cards.map((card, index) => ({ source: card.sourceRanges?.[0] || { page: card.page, text: card.sourceText }, mode: card.mode, page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null
+          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><div className="reading-empty-actions"><label className="empty-upload reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label><button type="button" className="empty-upload reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button><label className="empty-upload reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label></div></div>}</>}
       </section>
       <aside className="qa-pane">
         <div className="qa-heading"><span>{text.questions}</span></div>
@@ -195,15 +200,16 @@ export default function Home() {
         </div>}
         {!selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}
 
-        {cards.map(card => card.closed ? null : card.mode === 'ask' ? <ManualQuestionCard key={card.id} card={card} active={highlightCard === card.id} busy={loading || file?.answeringId === card.id} error={file?.answerError?.cardId === card.id ? text[file.answerError.code] : undefined} onChange={question => updateCard(card.id, { question })} onBlur={() => void manager.current?.retrySave()} onSubmit={() => void manager.current?.answerCard(card.id)} onClose={() => updateCard(card.id, { closed: true }, true)} onFavorite={() => updateCard(card.id, { favorite: !card.favorite }, true)} onSource={() => navigateToPage(card.page)}/> : <article data-testid="reading-card" data-card-id={card.id} className={`qa-card${highlightCard === card.id ? ' card-opening' : ''}`} id={`question-card-${card.id}`} key={card.id}>
-          <div className="qa-card-header"><h2>{card.question}</h2><button className="close-card" aria-label={text.close} disabled={loading} onClick={() => updateCard(card.id, { closed: true }, true)}>×</button></div>
-          <textarea className="card-answer" aria-label={text.answerPlaceholder} disabled={loading || card.submitted} value={card.answer} onChange={event => updateCard(card.id, { answer: event.target.value })} onBlur={() => void manager.current?.retrySave()} placeholder={text.answerPlaceholder}/>
+        {cards.map(card => card.closed ? null : card.mode === 'ask' ? <ManualQuestionCard key={card.id} card={card} active={highlightCard === card.id} busy={loading || file?.answeringId === card.id} error={file?.answerError?.cardId === card.id ? text[file.answerError.code] : undefined} onChange={question => updateCard(card.id, { question })} onBlur={() => void manager.current?.retrySave()} onSubmit={() => void manager.current?.answerCard(card.id)} onClose={() => updateCard(card.id, { closed: true }, true)} onFavorite={() => updateCard(card.id, { favorite: !card.favorite }, true)} onSource={() => locateCard(card)}/> : <article data-testid="reading-card" data-card-id={card.id} className={`qa-card quiz-question-card${highlightCard === card.id ? ' card-opening' : ''}`} id={`question-card-${card.id}`} key={card.id}>
+          <div className="qa-card-header"><div className="quiz-question-bubble"><h2>{text.questionPrefix}{card.question}</h2></div><button className="close-card" aria-label={text.close} disabled={loading} onClick={() => updateCard(card.id, { closed: true }, true)}>×</button></div>
+          <div className="quiz-user-bubble"><AnswerInput disabled={loading || card.submitted} value={card.answer} onChange={answer => updateCard(card.id, { answer })} onBlur={() => void manager.current?.retrySave()} placeholder={text.answerPlaceholder}/></div>
           <div className="card-actions">
             <button className="reference-button icon-action" aria-label={card.submitted ? text.submitted : text.submit} disabled={loading || !card.answer.trim() || card.submitted} onClick={() => updateCard(card.id, { submitted: true }, true)}><Check size={16}/></button>
             <button className="reference-button icon-action" disabled={loading} aria-label={card.showReference ? text.hideReference : text.showReference} onClick={() => updateCard(card.id, { showReference: !card.showReference }, true)}><Eye size={16} fill={card.showReference ? 'currentColor' : 'none'}/></button>
             <button className="reference-button icon-action" disabled={loading} aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={() => updateCard(card.id, { favorite: !card.favorite }, true)}><Heart size={16} fill={card.favorite ? 'currentColor' : 'none'}/></button>
+            <button className="reference-button icon-action" disabled={loading} aria-label={(isPdf ? text.sourcePage : text.sourceParagraph).replace('{page}', String(card.page))} title={text.sourceText} onClick={() => locateCard(card)}><MapPin size={16}/></button>
           </div>
-          {card.showReference && <div className="card-reference"><div className="reference-label">{text.reference}</div><p>{card.referenceAnswer}</p><button className="source-marker" onClick={() => navigateToPage(card.page)}><MapPin size={13}/>{(isPdf ? text.sourcePage : text.sourceParagraph).replace('{page}', String(card.page))}</button></div>}
+          {card.showReference && <div className="card-reference quiz-reference-bubble"><div className="reference-label">{text.reference}</div><ReadingMarkdown>{card.referenceAnswer}</ReadingMarkdown></div>}
         </article>)}
       </aside>
     </div>

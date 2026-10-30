@@ -1,4 +1,5 @@
 "use client";
+import { useSourceMarkerPositions } from './source-marker-positions';
 import { captureSourceRanges, useSourceHighlights } from './source-highlights';
 import type { SourceHighlight, SourceRange } from '@libs/reading/source-highlight';
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -10,11 +11,13 @@ import { attachPdfZoomGestures } from "./pdf-gestures";
 import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";
 import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export function PdfViewer({ marks = [], highlights = [], src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { marks?: SourceHighlight[]; highlights?: SourceHighlight[]; src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void; markers?: Array<{ page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
+export function PdfViewer({ marks = [], highlights = [], src, currentPage, scale, pageRequest, onScaleChange, onPageChange, onTextSelect, markers = [], onMarkerClick }: { marks?: SourceHighlight[]; highlights?: SourceHighlight[]; src: string; currentPage: number; scale: number; pageRequest?: { page: number; request: number; sources?: SourceHighlight[] }; onScaleChange: (scale: number) => void; onPageChange: (page: number) => void; onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void; markers?: Array<{ source: SourceHighlight; mode?: 'ask'; page: number; index: number; top: number; active: boolean; open?: boolean }>; onMarkerClick?: (index: number) => void }) {
   const [outline, setOutline] = useState<ReaderOutlineItem[]>([]);
   const host = useRef<HTMLDivElement>(null); const pages = useRef<HTMLDivElement[]>([]); const [pageCount, setPageCount] = useState(0); const markerClickRef = useRef(onMarkerClick); markerClickRef.current = onMarkerClick; const textSelectRef = useRef(onTextSelect); textSelectRef.current = onTextSelect;
+  useSourceMarkerPositions(host, markers, '.pdf-text-layer');
   useSourceHighlights(host, highlights, '.pdf-text-layer');
   useSourceHighlights(host, marks, '.pdf-text-layer', 'mark');
+  useSourceHighlights(host, pageRequest?.sources || [], '.pdf-text-layer', 'focus', pageRequest?.request);
   const { t } = useTranslation();
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
   const setScale = (value: number | ((previous: number) => number), point?: PdfZoomPoint) => {
@@ -71,8 +74,10 @@ export function PdfViewer({ marks = [], highlights = [], src, currentPage, scale
           textLayer.addEventListener("mouseup", () => {
             const selection = window.getSelection(); const text = selection?.toString().trim();
             const rect = selection?.rangeCount ? selection.getRangeAt(0).getBoundingClientRect() : null;
-            const wrapperRect = wrapper.getBoundingClientRect();
-            if (text && selection) textSelectRef.current(text, number, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / wrapper.offsetWidth)), captureSourceRanges(root, selection, '.pdf-text-layer'));
+            const ranges = selection ? captureSourceRanges(root, selection, '.pdf-text-layer') : [];
+            const startPage = ranges[0]?.page || number, startWrapper = pages.current[startPage - 1] || wrapper;
+            const wrapperRect = startWrapper.getBoundingClientRect();
+            if (text && selection) textSelectRef.current(text, startPage, Math.max(8, ((rect?.top ?? wrapperRect.top) - wrapperRect.top) / (wrapperRect.width / startWrapper.offsetWidth)), ranges);
           });
           wrapper.append(textLayer);
         } });
@@ -104,13 +109,15 @@ export function PdfViewer({ marks = [], highlights = [], src, currentPage, scale
       const wrapper = pages.current[marker.page - 1];
       if (!marker.active || !wrapper) continue;
       const pin = document.createElement("button");
+      pin.dataset.mode = marker.mode || 'quiz';
       pin.className = `pdf-card-marker${marker.open ? " is-open" : ""}`;
-      pin.textContent = t.readingRecord.markerSymbol; pin.title = t.readingRecord.markerTitle;
-      pin.style.top = `${marker.top}px`;
+      pin.textContent = t.readingRecord.markerSymbol; pin.title = marker.open ? t.readingRecord.close : t.readingRecord.markerTitle;
+      pin.setAttribute('aria-label', pin.title); pin.setAttribute('aria-expanded', String(!!marker.open));
+      pin.dataset.sourceMarker = String(marker.index);
       pin.addEventListener("click", () => markerClickRef.current?.(marker.index));
       wrapper.append(pin); markerNodes.current.push(pin);
     }
-  }, [markers, pageCount]);
+  }, [JSON.stringify(markers), pageCount, t.readingRecord.markerSymbol, t.readingRecord.markerTitle, t.readingRecord.close]);
   useEffect(() => {
     const root = host.current; if (!root) return;
     const visible = new Map<Element, number>();

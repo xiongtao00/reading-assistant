@@ -117,6 +117,8 @@ export const en: Locale = {
     saveBeforeAnswer: "Save your question successfully before requesting an answer.",
     markLimit: "Too many marks in this document. Remove a mark first.",
     cardLimit: "This document has reached the question limit.",
+    aiAnswer: "AI answer",
+    questionPrefix: "Question: ",
     sourceText: "Go to source",
     videoPlay: "Play video",
     videoRetry: "Retry video",

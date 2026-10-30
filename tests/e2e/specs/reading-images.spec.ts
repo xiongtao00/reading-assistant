@@ -73,7 +73,7 @@ test('EPUB loads embedded and SVG-wrapped images, preserves paragraph citations 
   await page.getByTestId('reading-card').getByRole('button', { name: '查看答案', exact: true }).click();
   await expect(page.getByRole('button', { name: '原文第 2 段' })).toBeVisible();
   await page.getByRole('button', { name: '原文第 2 段' }).click();
-  await expect(page.locator('[data-paragraph="2"]')).toHaveClass(/source-highlight/);
+  await expect(page.locator('.text-reader-scroll')).toHaveAttribute('data-focus-highlights', '1');
   expect((await serverDocument(page)).state.cards[0].page).toBe(2);
   await page.locator('img[alt="书内插图"]').scrollIntoViewIfNeeded(); await loaded(page, 'img[alt="书内插图"]');
   await expect(page.locator('.reading-image-fallback')).toContainText('图片无法加载');

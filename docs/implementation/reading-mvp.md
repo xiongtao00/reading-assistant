@@ -216,3 +216,27 @@ Next 阅读器的选文菜单统一提供标记、提问、被提问。独立标
 主动问题使用可选 mode: ask，允许空问题草稿；旧练习卡片仍要求非空问题。POST /api/reading/answer 只接收 documentId/cardId，服务端按当前所有者读取已保存卡片，校验问题、原文及尚未回答。共享 answer.server 服务复用现有 LLM/OpenAI 环境配置，限制超时、所有者并发和全局并发，无模型配置或供应商失败时返回明确错误，不回退模拟答案。沿用阅读器现有免费 AI 路径，无新增计费或环境变量。
 
 客户端先完成自动保存，再请求回答，成功后通过既有版本冲突保护持久化答案；不新增追问。关闭文档、销毁工作区或重新加载远端状态会中止请求，迟到结果不会写入其他文档。读取和写入继续采用已有账户/访客所有权及同源校验；密钥仅在服务端使用。无需数据库迁移。
+
+
+主动提问以选文为背景并允许使用模型已有知识，提示词要求先给结论、默认 2～5 句，不确定时说明，不编造来源；输出预算为 1024 tokens。现有 Chat Completions 路径未配置搜索工具，不声称联网核实，实时问题需说明限制。练习题生成规则不变。
+
+
+主动提问卡片使用独立 manual-question-card 样式，问题右对齐、答案左对齐。答案采用 react-markdown 与 remark-gfm 渲染，skipHtml 禁止原始 HTML，沿用默认安全 URL 转换；外链使用 noopener/noreferrer，图片仅显示替代文字，表格与代码限制在气泡内滚动。回答仍以 Markdown 原文保存，旧答案无需迁移；练习卡片的参考答案也复用 ReadingMarkdown 安全渲染组件。
+
+
+练习生成逻辑置于 libs/reading/questions.server.ts，Next API 负责校验与同源写入检查。提示词明确问题及参考答案均仅依据选文，不能要求外部事实或个人经历；无模型配置时的兜底第三题也限定为选文关系，参考答案仍为选文本身。主动提问可使用模型已有知识的规则不变。练习卡片采用左侧问题/参考气泡、右侧用户答案气泡，保留原有输入、提交、收藏、显示参考和定位行为，无数据结构变更。
+
+
+练习答案使用 AnswerInput，通过内容 scrollHeight 和当前行高将高度限制为一至五行；ResizeObserver 在宽度变化时重新测量，字体加载完成与值恢复时同步调整。占位文字继承统一字体、字号和行高，禁用手动拉伸，超过五行启用内部滚动。
+
+
+卡片定位携带全部 sourceRanges，缺少偏移时按 sourceText 回退。阅读器用独立 reading-focus Custom Highlight（高于手动标记与收藏高亮）显示全部匹配范围，首次匹配到首个选区时滚动到具体文本位置；PDF 懒加载重建后通过 MutationObserver 重新绘制。重复点击使用 request 序号重新定位，离开文档后清理，不写入文档状态。练习定位操作移到收藏右侧，参考答案不再嵌入定位信息；主动提问新草稿 favorite=false，成功写入答案时 favorite=true，失败不改变收藏。旧数据不作批量改写。
+
+
+收藏范围通过临时视觉 mode 区分：ask 为浅黄，旧无 mode 练习为浅蓝；reading-question 保留合并范围供计数，reading-ask/reading-quiz 分别绘制分类颜色。标记携带同样模式，PDF 同位置标记沿页边纵向避让。高亮半透明，保证 PDF 底层字形可读；手动标记与当前 focus/原生选区浅绿，focus 优先级最高。无需改写历史卡片。答案继续使用 GFM 自动链接和安全 Markdown 链接，target=_blank，noopener/noreferrer。
+
+
+问题标记复用保存选区及旧文本回退，sourceStartRect 返回首个可见文字矩形，useSourceMarkerPositions 将其转换为定位父元素坐标。标记绝对定位在选文上沿，不拆分/插入正文文本节点；MutationObserver、ResizeObserver 和字体加载事件触发合并帧测量，支持 PDF 懒加载与文本 zoom。高亮 alpha 降至浅黄/浅蓝 .16、绿色 .2，多个锚点标记在起点附近避让。
+
+
+标记通过 is-open 与 aria-expanded 同步 card.closed，显示时使用类型色实心/加粗 Q，关闭时透明/虚线描边。保留既有锚点尺寸和位置；操作名称按状态使用打开或关闭卡片文案，收藏派生高亮不受卡片显示状态影响。

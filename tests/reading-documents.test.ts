@@ -297,3 +297,15 @@ it('answers only an owned saved manual card, never invents a fallback and refuse
     await expect(answerReadingQuestion('guest:ask', doc.id, manual.id, undefined, fetcher)).rejects.toThrow('already_answered');
   } finally { vi.unstubAllEnvs(); }
 });
+
+import { generateReadingQuestions } from '../libs/reading/questions.server';
+it('keeps practice fallback questions and reference answers within the selected passage', async () => {
+  vi.stubEnv('LLM_API_KEY', ''); vi.stubEnv('OPENAI_API_KEY', '');
+  try {
+    const source = 'A passage describing an argument and the evidence in that argument.';
+    const result = await generateReadingQuestions(source, 3, 'deep');
+    expect(result.provider).toBe('local-fallback'); expect(result.questions).toHaveLength(3);
+    for (const item of result.questions) expect(item.referenceAnswer).toBe(source);
+    expect(result.questions[2].question).not.toContain('已有的理解');
+  } finally { vi.unstubAllEnvs(); }
+});

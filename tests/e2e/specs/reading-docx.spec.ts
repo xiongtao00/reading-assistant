@@ -68,7 +68,7 @@ for (const paragraph of [2, 6]) {
     await block.getByRole('button', { name: '打开问答卡片' }).first().click();
     await expect(cards).toHaveCount(2);
     await cards.nth(0).getByRole('button', { name: `原文第 ${paragraph} 段`, exact: true }).click();
-    await expect(block).toHaveClass(/source-highlight/);
+    await expect(page.locator('.text-reader-scroll')).toHaveAttribute('data-focus-highlights', '1');
     await expect(page.locator('.text-reader-toolbar')).toHaveCount(0);
     await page.locator('.text-reader-scroll').evaluate(root => root.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log(1.2) / .002, ctrlKey: true, bubbles: true, cancelable: true })));
     await expect.poll(() => page.locator('.text-reader-document').evaluate(node => Number(getComputedStyle(node).zoom))).toBeCloseTo(1.2, 2);

@@ -226,8 +226,9 @@ it('keeps independent green marks and saves one-shot manual question answers', a
   workspace.selection('passage', 1, 12, ids[0], ranges); workspace.toggleMark(); await workspace.retrySave();
   expect(view.files[0].reading.document.state.marks?.[0].sourceRanges).toEqual(ranges);
   const id = workspace.createAskCard()!;
+  expect(view.files[0].reading.document.state.cards[0].favorite).toBe(false);
   workspace.updateCard(id, { question: 'What does this mean?' }); await workspace.answerCard(id); await workspace.retrySave();
-  expect(view.files[0].reading.document.state.cards[0]).toMatchObject({ mode: 'ask', question: 'What does this mean?', referenceAnswer: 'grounded answer', sourceRanges: ranges });
+  expect(view.files[0].reading.document.state.cards[0]).toMatchObject({ mode: 'ask', question: 'What does this mean?', referenceAnswer: 'grounded answer', favorite: true, sourceRanges: ranges });
   workspace.updateCard(id, { favorite: false }, true); await workspace.retrySave();
   expect(view.files[0].reading.document.state.marks).toHaveLength(1);
   workspace.toggleMark(); await workspace.retrySave(); expect(docs[0].state.marks).toEqual([]);

@@ -1,4 +1,5 @@
 "use client";
+import { useSourceMarkerPositions } from './source-marker-positions';
 import { captureSourceRanges, useSourceHighlights } from './source-highlights';
 import type { SourceHighlight, SourceRange } from '@libs/reading/source-highlight';
 import { createElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,13 +15,13 @@ import { attachReaderZoomGestures, type ReaderZoomPoint } from './reader-gesture
 import type { ReadableContent, ReadingBlock } from '@libs/reading/text-parser';
 import { useTranslation } from '@/hooks/use-translation';
 
-type Marker = { page: number; index: number; active: boolean; open?: boolean };
+type Marker = { source: SourceHighlight; mode?: 'ask'; page: number; index: number; active: boolean; open?: boolean };
 type Props = {
   documentId: string;
   marks?: SourceHighlight[]; highlights?: SourceHighlight[];
   content: ReadableContent; currentPage: number; scale: number;
   onOpenLink?: (url: string) => void;
-  pageRequest?: { page: number; request: number };
+  pageRequest?: { page: number; request: number; sources?: SourceHighlight[] };
   onPageChange: (page: number) => void; onScaleChange: (scale: number) => void;
   onTextSelect: (text: string, page: number, top: number, ranges?: SourceRange[]) => void;
   markers: Marker[]; onMarkerClick: (index: number) => void;
@@ -50,8 +51,10 @@ const BlockContent = memo(function BlockContent({ block, urls, basePath, documen
 export function TextViewer({ documentId, marks = [], highlights = [], content, currentPage, scale, onOpenLink, pageRequest, onPageChange, onScaleChange, onTextSelect, markers, onMarkerClick }: Props) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const host = useRef<HTMLDivElement>(null);
+  useSourceMarkerPositions(host, markers, '[data-paragraph]');
   useSourceHighlights(host, highlights, '[data-paragraph]');
   useSourceHighlights(host, marks, '[data-paragraph]', 'mark');
+  useSourceHighlights(host, pageRequest?.sources || [], '[data-paragraph]', 'focus', pageRequest?.request);
   const initialPage = useRef(currentPage); initialPage.current = currentPage;
   const scaleRef = useRef(scale); scaleRef.current = scale;
   const scaleChangeRef = useRef(onScaleChange); scaleChangeRef.current = onScaleChange;
@@ -118,7 +121,7 @@ export function TextViewer({ documentId, marks = [], highlights = [], content, c
   }, [content]);
   useEffect(() => {
     if (!pageRequest) return;
-    goTo(pageRequest.page); setHighlighted(pageRequest.page);
+    goTo(pageRequest.page); setHighlighted(pageRequest.sources?.length ? null : pageRequest.page);
     const timer = setTimeout(() => setHighlighted(null), 1800);
     return () => clearTimeout(timer);
   }, [pageRequest]);
@@ -170,7 +173,7 @@ export function TextViewer({ documentId, marks = [], highlights = [], content, c
       }} style={{ fontSize: '18px', zoom: scale / 1.25 }}>
         {content.blocks.map((block, index) => {
           if (block.table && content.blocks[index - 1]?.table?.id === block.table.id) return null;
-          const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} className={marker.open ? 'is-open' : ''} aria-label={text.markerTitle} onClick={() => onMarkerClick(marker.index)}>{text.markerSymbol}</button>)}</div>;
+          const markerButtons = (row: ReadingBlock) => <div className="text-reader-markers">{(markersByParagraph.get(row.paragraph || 0) || []).map(marker => <button type="button" key={marker.index} data-source-marker={marker.index} data-mode={marker.mode || 'quiz'} className={marker.open ? 'is-open' : ''} aria-expanded={!!marker.open} aria-label={marker.open ? text.close : text.markerTitle} onClick={() => onMarkerClick(marker.index)}>{text.markerSymbol}</button>)}</div>;
           if (block.table) {
             const rows: ReadingBlock[] = [];
             for (let i = index; i < content.blocks.length && content.blocks[i].table?.id === block.table.id; i++) rows.push(content.blocks[i]);

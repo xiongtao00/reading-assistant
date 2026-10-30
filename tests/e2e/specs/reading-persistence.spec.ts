@@ -419,11 +419,11 @@ test('scroll progress never snaps the viewport and source navigation remains exp
   await scrollToPage(page, 2);
   await expect.poll(async () => (await serverDocument(page)).state.currentPage).toBe(2);
   // Explicit navigation returns from another page and can repeat on the same page.
-  await card.locator('.source-marker').click();
-  await expect.poll(() => viewer.evaluate(root => Math.abs(root.querySelector('.pdf-page')!.getBoundingClientRect().top - root.getBoundingClientRect().top - 12))).toBeLessThanOrEqual(1);
+  await card.getByRole('button', { name: '原文第 1 页', exact: true }).click();
+  await expect.poll(() => viewer.evaluate(root => { const range = [...(CSS as any).highlights.get('reading-focus')][0] as Range; return Math.abs(range.getBoundingClientRect().top - root.getBoundingClientRect().top - 24); })).toBeLessThanOrEqual(1);
   await viewer.evaluate(root => { root.scrollTop = 150; });
-  await card.locator('.source-marker').click();
-  await expect.poll(() => viewer.evaluate(root => Math.abs(root.querySelector('.pdf-page')!.getBoundingClientRect().top - root.getBoundingClientRect().top - 12))).toBeLessThanOrEqual(1);
+  await card.getByRole('button', { name: '原文第 1 页', exact: true }).click();
+  await expect.poll(() => viewer.evaluate(root => { const range = [...(CSS as any).highlights.get('reading-focus')][0] as Range; return Math.abs(range.getBoundingClientRect().top - root.getBoundingClientRect().top - 24); })).toBeLessThanOrEqual(1);
   await viewer.evaluate(root => { root.scrollTop = 150; });
   await expect.poll(() => viewer.evaluate(root => root.scrollTop)).toBe(150);
 });
@@ -446,8 +446,8 @@ test('reader hides redundant controls and gives all card actions matching dimens
     const rect = button.getBoundingClientRect(), style = getComputedStyle(button), icon = button.querySelector('svg')!.getBoundingClientRect();
     return { width: Math.round(rect.width), height: rect.height, y: rect.y, background: style.backgroundColor, border: style.border, radius: style.borderRadius, padding: style.padding, margin: style.margin, iconWidth: icon.width, iconHeight: icon.height };
   }));
-  expect(styles).toHaveLength(3);
-  expect(styles[0]).toEqual(styles[1]); expect(styles[1]).toEqual(styles[2]);
+  expect(styles).toHaveLength(4);
+  expect(styles[0]).toEqual(styles[1]); expect(styles[1]).toEqual(styles[2]); expect(styles[2]).toEqual(styles[3]);
 });
 
 test('long PDFs allocate only nearby bitmaps and keep distant pages selectable after rapid zoom', async ({ page }) => {

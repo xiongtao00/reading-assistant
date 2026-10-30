@@ -117,6 +117,8 @@ export const zhCN: Locale = {
     saveBeforeAnswer: "请先成功保存问题，再生成答案。",
     markLimit: "当前文档的标记已达上限，请先取消部分标记。",
     cardLimit: "当前文档的问题数量已达上限。",
+    aiAnswer: "AI 回答",
+    questionPrefix: "问题：",
     sourceText: "回到原文",
     videoPlay: "播放视频",
     videoRetry: "重试播放",

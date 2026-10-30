@@ -1,5 +1,5 @@
 export type SourceRange = { page: number; start: number; end: number; text: string };
-export type SourceHighlight = { page: number; text: string; start?: number; end?: number };
+export type SourceHighlight = { mode?: 'ask'; page: number; text: string; start?: number; end?: number };
 
 /** Offsets disambiguate repeated passages. Older cards fall back to normalized text matching. */
 export function locateSourceText(text: string, source: SourceHighlight): { start: number; end: number } | undefined {

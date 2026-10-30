@@ -332,7 +332,7 @@ export class ReadingWorkspace {
     const id = crypto.randomUUID();
     const card: ReadingCard = { id, mode: 'ask', question: '', referenceAnswer: '', sourceText: view.selectedText, sourceRanges: view.selectedRanges ? structuredClone(view.selectedRanges) : undefined,
       ...(file.session.document.import ? { sourceReference: referenceFor(file.session.document.import.snapshotId, file.session.document.format, view.content, view.selectionPage, view.selectionTop) } : {}),
-      createdAt: new Date().toISOString(), page: view.selectionPage, top: view.selectionTop, answer: '', submitted: false, showReference: false, favorite: true, closed: false };
+      createdAt: new Date().toISOString(), page: view.selectionPage, top: view.selectionTop, answer: '', submitted: false, showReference: false, favorite: false, closed: false };
     file.session.update({ ...state, cards: [...state.cards, card] }, true); return id;
   }
   async answerCard(id: string) {
@@ -349,7 +349,7 @@ export class ReadingWorkspace {
       const data = await response.json(); if (!valid()) return;
       if (!response.ok || typeof data.answer !== 'string' || !data.answer.trim()) { file.view.answerError = { cardId: id, code: data.code === 'ai_unavailable' ? 'aiUnavailable' : 'answerFailed' }; return; }
       const state = file.session.document.state;
-      file.session.update({ ...state, cards: state.cards.map(card => card.id === id ? { ...card, referenceAnswer: data.answer, submitted: true } : card) }, true);
+      file.session.update({ ...state, cards: state.cards.map(card => card.id === id ? { ...card, referenceAnswer: data.answer, submitted: true, favorite: true } : card) }, true);
     } catch { if (valid()) file.view.answerError = { cardId: id, code: 'answerFailed' }; }
     finally { if (valid()) { file.view.answeringId = undefined; file.answerController = undefined; this.emit(); } }
   }

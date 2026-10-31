@@ -15,6 +15,7 @@ import { Turnstile } from "@libs/react-shared/ui/turnstile"
 import { ResendVerificationDialog } from "@/components/resend-verification-dialog"
 import { useTranslation } from "@/hooks/use-translation";
 import { config } from "@config";
+import { safeAuthReturnPath } from '@libs/auth/return-path';
 import Link from "next/link";
 
 export function LoginForm({
@@ -64,7 +65,7 @@ export function LoginForm({
 
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get('returnTo');
-    const callbackURL = returnTo || `/${locale}`;
+    const callbackURL = safeAuthReturnPath(returnTo, `/${locale}`);
 
     const { error } = await authClientReact.signIn.email({
       email: data.email,
@@ -97,6 +98,7 @@ export function LoginForm({
       }
     }
 
+    if (!error) window.location.assign(callbackURL);
     setLoading(false);
   };
 

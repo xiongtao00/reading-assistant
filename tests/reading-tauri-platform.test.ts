@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ native: true, open: vi.fn(), stat: vi.fn(), read: vi.fn() }));
+const mocks = vi.hoisted(() => ({ native: true, open: vi.fn(), stat: vi.fn(), read: vi.fn(), drop: vi.fn() }));
+vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: mocks.drop }) }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => mocks.native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mocks.open }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ stat: mocks.stat, readFile: mocks.read }));
@@ -7,11 +8,25 @@ import { createTauriPlatform } from '../apps/reader-client/src/tauri-platform';
 
 beforeEach(() => {
   vi.clearAllMocks(); mocks.native = true;
+  mocks.drop.mockResolvedValue(() => {});
   mocks.open.mockResolvedValue('/Users/reader/Documents/book.txt');
   mocks.stat.mockResolvedValue({ isFile: true, size: 3 });
   mocks.read.mockResolvedValue(new Uint8Array([65, 66, 67]));
 });
 describe('Tauri selected file adapter', () => {
+  it('delivers dropped files through the workspace subscription and stops after cleanup', async () => {
+    const platform = (await createTauriPlatform())!;
+    const listener = vi.fn();
+    const stop = platform.onSharedFile!(listener);
+    const handler = mocks.drop.mock.calls[0][0];
+    handler({ payload: { type: 'drop', paths: ['/tmp/book.txt'] } });
+    await vi.waitFor(() => expect(listener).toHaveBeenCalledOnce());
+    expect(listener.mock.calls[0][0].name).toBe('book.txt');
+    stop();
+    handler({ payload: { type: 'drop', paths: ['/tmp/other.txt'] } });
+    await Promise.resolve();
+    expect(listener).toHaveBeenCalledOnce();
+  });
   it('does not enable native capabilities in browsers', async () => {
     mocks.native = false;
     expect(await createTauriPlatform()).toBeNull();

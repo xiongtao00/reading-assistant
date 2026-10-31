@@ -10,6 +10,7 @@
     "sync:ios": "pnpm --dir ../reader-client build && cap sync ios"
   },
   "dependencies": {
+    "@capacitor/app": "^7.0.0",
     "@capacitor/browser": "^7.0.1",
     "@capacitor/core": "^7.4.3",
     "@capacitor/filesystem": "^7.1.2",

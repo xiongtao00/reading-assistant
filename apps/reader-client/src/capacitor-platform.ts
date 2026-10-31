@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Share } from '@capacitor/share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
@@ -23,6 +24,9 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     pendingState = null;
     for (const listener of authListeners) listener(credential);
   };
+  // Capacitor's App plugin is the native source of deep-link events. Keep the
+  // DOM event fallback for hosts that bridge the same event themselves.
+  await App.addListener('appUrlOpen', ({ url }) => handleAuthCallback(new CustomEvent('appUrlOpen', { detail: { url } })));
   window.addEventListener('appUrlOpen', handleAuthCallback);
   return {
     async openFile() {

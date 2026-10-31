@@ -16,8 +16,9 @@ export class ReadingAutosave {
   private inFlight?: Promise<void>;
   private disposed = false;
   private writer = crypto.randomUUID();
-  constructor(document: ReadingDocument, private publish: (view: ReadingView) => void) {
+  constructor(document: ReadingDocument, private publish: (view: ReadingView) => void, private writable = true) {
     this.document = document;
+    if (!writable) { this.emit(); return; }
     try {
       const ownDraft = sessionStorage.getItem(key(document.id));
       const raw = ownDraft || localStorage.getItem(key(document.id));
@@ -58,6 +59,7 @@ export class ReadingAutosave {
     this.timer = setTimeout(() => { void this.flush(); }, readingConfig.autosaveDelayMs);
   }
   update(state: ReadingState, immediate = false) {
+    if (!this.writable) return;
     if (JSON.stringify(state) === JSON.stringify(this.document.state)) return;
     this.document = { ...this.document, state };
     this.pending = true;
@@ -66,6 +68,10 @@ export class ReadingAutosave {
       this.status = 'pending';
       if (immediate) void this.flush(); else this.schedule();
     }
+    this.emit();
+  }
+  browse(update: Pick<Partial<ReadingState>, 'currentPage' | 'scale'>) {
+    this.document = { ...this.document, state: { ...this.document.state, ...update } };
     this.emit();
   }
   private shouldContinue() { return this.pending && this.status === 'pending'; }

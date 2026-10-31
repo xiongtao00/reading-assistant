@@ -77,12 +77,13 @@ export class ReadingWorkspace {
     else await this.open([pending.source.file], pending.source.resources);
   }
   private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean, content?: ReadableContent) {
+    if (scope === 'guest') document = { ...document, state: { cards: [], currentPage: 1, scale: document.state.scale } };
     let managed: ManagedFile | undefined;
     let latest!: ReadingView;
     const session = new ReadingAutosave(document, reading => {
       latest = reading;
       if (managed && this.files.get(document.id) === managed) { managed.view.reading = reading; this.emit(); }
-    });
+    }, scope === 'account');
     managed = {
       session, cacheId, generation: 0,
       view: { id: document.id, name: file.name, url: URL.createObjectURL(file), content, reading: latest, scope,
@@ -334,7 +335,16 @@ export class ReadingWorkspace {
   }
   updateState(update: Partial<ReadingState>, immediate = false, id = this.activeId) {
     const file = id ? this.files.get(id) : undefined;
+    if (file?.view.scope === 'guest') {
+      file.session.browse({ ...(update.currentPage !== undefined ? { currentPage: update.currentPage } : {}), ...(update.scale !== undefined ? { scale: update.scale } : {}) });
+      if (Object.keys(update).some(key => key !== 'currentPage' && key !== 'scale')) { file.view.error = 'loginRequired'; this.emit(); }
+      return;
+    }
     if (file) file.session.update({ ...file.session.document.state, ...update }, immediate);
+  }
+  private canEdit(file: ManagedFile) {
+    if (file.view.scope === 'account') return true;
+    file.view.error = 'loginRequired'; this.emit(); return false;
   }
   selection(text: string, page: number, top: number, id = this.activeId, ranges?: SourceRange[]) {
     const file = id ? this.files.get(id) : undefined;
@@ -344,10 +354,12 @@ export class ReadingWorkspace {
   }
   updateCard(id: string, update: Partial<ReadingCard>, immediate = false) {
     const file = this.active;
+    if (file && !this.canEdit(file)) return;
     if (file) file.session.update({ ...file.session.document.state, cards: file.session.document.state.cards.map(card => card.id === id ? { ...card, ...update } : card) }, immediate);
   }
   toggleMark() {
     const file = this.active; if (!file?.view.selectedText || this.busy) return;
+    if (!this.canEdit(file)) return;
     const state = file.session.document.state, view = file.view;
     const same = (mark: NonNullable<typeof state.marks>[number]) => mark.page === view.selectionPage && mark.sourceText === view.selectedText && JSON.stringify(mark.sourceRanges) === JSON.stringify(view.selectedRanges);
     const marks = state.marks || [];
@@ -356,6 +368,7 @@ export class ReadingWorkspace {
   }
   createAskCard() {
     const file = this.active; if (!file?.view.selectedText || this.busy) return;
+    if (!this.canEdit(file)) return;
     const state = file.session.document.state, view = file.view;
     if (state.cards.length >= readingConfig.maxCards) { view.error = 'cardLimit'; this.emit(); return; }
     const id = crypto.randomUUID();
@@ -366,6 +379,7 @@ export class ReadingWorkspace {
   }
   async answerCard(id: string) {
     const file = this.active;
+    if (file && !this.canEdit(file)) return;
     const card = file?.session.document.state.cards.find(card => card.id === id && card.mode === 'ask');
     if (!file || !card?.question.trim() || card.referenceAnswer || this.busy || file.view.answeringId || file.view.generating) return;
     const generation = ++file.generation;
@@ -384,6 +398,7 @@ export class ReadingWorkspace {
   }
   async generate(noReference: string) {
     const file = this.active;
+    if (file && !this.canEdit(file)) return;
     if (!file || this.busy || !file.view.selectedText || file.view.generating || file.view.answeringId) return;
     const generation = ++file.generation;
     const sourceRanges = file.view.selectedRanges ? structuredClone(file.view.selectedRanges) : undefined;

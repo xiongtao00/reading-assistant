@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url.endsWith('/parse')) {
       const index = (init?.body as File).name.startsWith('b') ? 1 : 0;
-      return new Response(JSON.stringify({ document: docs[index], scope: 'guest', snapshot }));
+      return new Response(JSON.stringify({ document: docs[index], scope: 'account', snapshot }));
     }
     if (url.endsWith('/answer')) return delayedAnswer ? delayedAnswer() : Response.json({ answer: 'grounded answer' });
     if (url.endsWith('/questions')) return delayedQuestion ? delayedQuestion() : new Response(JSON.stringify({ questions: [{ question: 'question', referenceAnswer: 'answer' }] }));
@@ -38,13 +38,31 @@ beforeEach(() => {
       const payload = JSON.parse(init.body as string);
       docs[index] = { ...docs[index], revision: payload.revision + 1, state: payload.state };
     }
-    return new Response(JSON.stringify({ document: docs[index], scope: 'guest', snapshot }));
+    return new Response(JSON.stringify({ document: docs[index], scope: 'account', snapshot }));
   }));
   workspace = new ReadingWorkspace(value => { view = value; });
 });
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('lets guests browse without saving and blocks creation of reading results', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ document: docs[0], scope: 'guest' }));
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.open([files()[0]]);
+    fetcher.mockClear();
+    workspace.updateState({ currentPage: 5, scale: 1.5 });
+    workspace.selection('selected passage', 5, 10);
+    workspace.toggleMark();
+    expect(view.files[0].error).toBe('loginRequired');
+    expect(workspace.createAskCard()).toBeUndefined();
+    await workspace.generate('no reference');
+    await workspace.flushAll();
+    expect(view.files[0].reading.document.state).toMatchObject({ currentPage: 5, scale: 1.5, cards: [] });
+    expect(view.files[0].reading.document.state.marks).toBeUndefined();
+    expect(workspace.dirty).toBe(false);
+    expect(localStorage.getItem(`reading-draft-v1:${ids[0]}`)).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('downloads and verifies a cloud original before showing its cards', async () => {
     const blob = new Blob(['cloud original'], { type: 'application/pdf' });
     const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
@@ -206,11 +224,11 @@ describe('tab selection during web refresh', () => {
       const nextId = 'd'.repeat(64), snapshotId = 'e'.repeat(64);
       const nextSnapshot = { ...webSnapshot, documentId: nextId, snapshotId, resources: result === 'images' ? [{ path: 'cover', mediaType: 'image/png', byteLength: 1, fingerprint: 'f'.repeat(64) }] : [] };
       const nextDocument = { ...webDocument, id: nextId, fingerprint: nextId, import: { snapshotId, modelVersion: 1, parser: webSnapshot.parser } };
-      const response = () => new Response(JSON.stringify({ document: result === 'unchanged' ? webDocument : nextDocument, snapshot: result === 'unchanged' ? webSnapshot : nextSnapshot, scope: 'guest', versions: [] }));
+      const response = () => new Response(JSON.stringify({ document: result === 'unchanged' ? webDocument : nextDocument, snapshot: result === 'unchanged' ? webSnapshot : nextSnapshot, scope: 'account', versions: [] }));
       vi.mocked(fetch).mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === '/api/reading/web') {
-          if (!refreshing) return new Response(JSON.stringify({ document: webDocument, snapshot: webSnapshot, scope: 'guest', versions: [] }));
+          if (!refreshing) return new Response(JSON.stringify({ document: webDocument, snapshot: webSnapshot, scope: 'account', versions: [] }));
           if (result === 'images') return response();
           requested(); return new Promise(resolve => { finish = resolve; });
         }
@@ -244,7 +262,7 @@ it('shows a local loading tab immediately, cancels it, retries it, and ignores a
   const id = view.pendingTabs[0].id; expect(view.activeId).toBe(id);
   workspace.cancelLoad(id); expect(signal.aborted).toBe(true); expect(view.busy).toBe(false); expect(view.pendingTabs[0].status).toBe('cancelled');
   await workspace.retryLoad(id); expect(view.files).toHaveLength(1); expect(view.pendingTabs).toHaveLength(0); expect(view.activeId).toBe(ids[0]);
-  finish(new Response(JSON.stringify({ document: docs[1], scope: 'guest' }))); await opening;
+  finish(new Response(JSON.stringify({ document: docs[1], scope: 'account' }))); await opening;
   expect(view.files.map(file => file.id)).toEqual([ids[0]]); expect(view.activeId).toBe(ids[0]);
 });
 

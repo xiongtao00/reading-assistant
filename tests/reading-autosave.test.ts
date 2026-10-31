@@ -10,6 +10,19 @@ const response = (revision: number) => new Response(JSON.stringify({ document: {
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('durable autosave queue', () => {
+  it('does not restore drafts or accept edits for a read-only guest session', async () => {
+    localStorage.setItem('reading-draft-v1:doc-a', JSON.stringify({ baseRevision: 0, state: { ...emptyReadingState(), currentPage: 9 } }));
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {}, false);
+    expect(session.document.state.currentPage).toBe(1);
+    session.update({ ...session.document.state, currentPage: 7 });
+    session.browse({ currentPage: 3, scale: 1.5 });
+    await session.flush();
+    expect(session.document.state.currentPage).toBe(3);
+    expect(session.dirty).toBe(false);
+    expect(JSON.parse(localStorage.getItem('reading-draft-v1:doc-a')!).state.currentPage).toBe(9);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it('saves local-only edits without sending them and restores after a browser restart', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
     const localDocument = { ...document(), state: { ...emptyReadingState(), syncMode: 'local' as const } };

@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { answerReadingQuestion, ReadingAnswerError } from '@libs/reading/answer.server';
-import { allowReadingWrite, readingJson, readingOwner } from '@/components/reading/server-owner';
+import { allowReadingWrite, readingJson, readingOwner, requireReadingAccount } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
 const schema = z.object({ documentId: z.string().regex(/^[0-9a-f]{64}$/), cardId: z.string().uuid() });
 export async function POST(request: Request) {
   if (!allowReadingWrite(request)) return readingJson({ code: 'forbidden' }, 403);
+  const loginRequired = await requireReadingAccount(request);
+  if (loginRequired) return loginRequired;
   try {
     if (Number(request.headers.get('content-length')) > 2048) return readingJson({ code: 'invalid_request' }, 400);
     const reader = request.body?.getReader(); if (!reader) return readingJson({ code: 'invalid_request' }, 400);

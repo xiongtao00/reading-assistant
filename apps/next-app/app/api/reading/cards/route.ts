@@ -1,7 +1,9 @@
 import { listReadingDocuments } from '@libs/reading/documents';
-import { readingOwner, readingJson } from '@/components/reading/server-owner';
+import { readingOwner, readingJson, requireReadingAccount } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
+  const loginRequired = await requireReadingAccount(request);
+  if (loginRequired) return loginRequired;
   try {
     const owner = await readingOwner(request);
     const documents = await listReadingDocuments(owner.id);

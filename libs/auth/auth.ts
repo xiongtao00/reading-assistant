@@ -41,7 +41,7 @@ function getRefererInfo(request?: Request): { locale: string; lastSegment: strin
 }
 
 export const auth = betterAuth({
-  appName: 'tinyship',
+  appName: 'reading-assistant',
   trustedOrigins: [
     ...(process.env.APP_BASE_URL ? [process.env.APP_BASE_URL] : []),
     ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
@@ -290,7 +290,7 @@ export const auth = betterAuth({
           // Generate unique virtual email, only used during user creation
           // Subsequent logins are found via phoneNumber field
           // Using .internal TLD to indicate internal-use virtual email
-          return `phone.${nanoid(8)}@tinyship.internal`;
+          return `phone.${nanoid(8)}@reading-assistant.internal`;
         },
         //optionally, you can also pass `getTempName` function to generate a temporary name for the user
         getTempName: (phoneNumber) => {

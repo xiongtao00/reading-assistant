@@ -33,7 +33,7 @@ export const storageConfig = {
       return requireEnvWithFallback(['OSS_ACCESS_KEY_SECRET', 'ALIYUN_ACCESS_KEY_SECRET'], 'Alibaba Cloud OSS');
     },
     get bucket() {
-      return getEnv('OSS_BUCKET') || 'tinyship';
+      return getEnv('OSS_BUCKET') || 'reading-assistant';
     },
     get endpoint() {
       return getEnv('OSS_ENDPOINT') || 'oss-cn-shanghai.aliyuncs.com';
@@ -55,7 +55,7 @@ export const storageConfig = {
       return requireEnvForService('S3_ACCESS_KEY_SECRET', 'AWS S3');
     },
     get bucket() {
-      return getEnv('S3_BUCKET') || 'tinyship';
+      return getEnv('S3_BUCKET') || 'reading-assistant';
     },
     get endpoint() {
       return getEnvForService('S3_ENDPOINT', 'AWS S3');
@@ -83,7 +83,7 @@ export const storageConfig = {
       return requireEnvForService('R2_ACCESS_KEY_SECRET', 'Cloudflare R2');
     },
     get bucket() {
-      return getEnv('R2_BUCKET') || 'tinyship';
+      return getEnv('R2_BUCKET') || 'reading-assistant';
     },
     /** Public custom domain for the R2 bucket (e.g. https://cdn.example.com) */
     get publicUrl() {
@@ -106,7 +106,7 @@ export const storageConfig = {
     },
     get bucket() {
       // COS bucket name format: bucket-appid (e.g., example-1250000000)
-      return getEnv('COS_BUCKET') || 'tinyship-1250000000';
+      return getEnv('COS_BUCKET') || 'reading-assistant-1250000000';
     },
     get region() {
       // COS region format: ap-xxx (e.g., ap-guangzhou, ap-shanghai, ap-beijing)

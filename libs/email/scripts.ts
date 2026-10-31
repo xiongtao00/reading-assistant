@@ -118,13 +118,13 @@ async function run(): Promise<void> {
       to,
       from,
       provider,
-      subject: flags.subject || 'TinyShip Email Smoke Test',
-      html: flags.html || '<h1>TinyShip Email Smoke Test</h1><p>If you received this email, the provider is working.</p>',
-      text: flags.text || 'TinyShip Email Smoke Test. If you received this email, the provider is working.',
+      subject: flags.subject || 'Reading Assistant Email Smoke Test',
+      html: flags.html || '<h1>Reading Assistant Email Smoke Test</h1><p>If you received this email, the provider is working.</p>',
+      text: flags.text || 'Reading Assistant Email Smoke Test. If you received this email, the provider is working.',
     });
   } else if (command === 'verification') {
     result = await emailModule.sendVerificationEmail(to, {
-      name: flags.name || 'TinyShip User',
+      name: flags.name || 'Reading Assistant User',
       verification_url: flags.url || 'https://example.com/verify?token=email-smoke-test',
       expiry_hours: Number(flags['expiry-hours'] || '1'),
       locale: (flags.locale as 'en' | 'zh-CN') || 'en',
@@ -134,7 +134,7 @@ async function run(): Promise<void> {
     });
   } else {
     result = await emailModule.sendResetPasswordEmail(to, {
-      name: flags.name || 'TinyShip User',
+      name: flags.name || 'Reading Assistant User',
       reset_url: flags.url || 'https://example.com/reset?token=email-smoke-test',
       expiry_hours: Number(flags['expiry-hours'] || '1'),
       locale: (flags.locale as 'en' | 'zh-CN') || 'en',

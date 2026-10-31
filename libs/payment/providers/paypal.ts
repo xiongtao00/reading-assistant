@@ -263,7 +263,7 @@ export class PayPalProvider implements PaymentProvider {
       application_context: {
         return_url: `${config.app.baseUrl}/api/payment/return/paypal?order_id=${params.orderId}&subscription=true`,
         cancel_url: config.app.payment.cancelUrl,
-        brand_name: config.app.name || 'TinyShip',
+        brand_name: config.app.name || 'Reading Assistant',
         user_action: 'SUBSCRIBE_NOW'
       }
     };

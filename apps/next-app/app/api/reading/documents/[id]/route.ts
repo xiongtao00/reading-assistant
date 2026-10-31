@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getReadingDocument, saveReadingDocument } from '@libs/reading/documents';
 import { readingStateSchema } from '@libs/reading/session';
 import { readingConfig } from '@libs/reading/session';
-import { readingOwner, allowReadingWrite, readingJson } from '@/components/reading/server-owner';
+import { readingOwner, allowReadingWrite, readingJson, requireReadingAccount } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
 const payloadSchema = z.object({ revision: z.number().int().min(0), state: readingStateSchema });
 async function resolve(request: Request, params: Promise<{ id: string }>) {
@@ -21,6 +21,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
 }
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
   if (!allowReadingWrite(request)) return readingJson({ code: 'forbidden' }, 403);
+  const loginRequired = await requireReadingAccount(request);
+  if (loginRequired) return loginRequired;
   try {
     if (Number(request.headers.get('content-length')) > readingConfig.maxStateBytes) return readingJson({ code: 'too_large' }, 413);
     const raw = await request.text();

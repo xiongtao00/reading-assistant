@@ -16,6 +16,14 @@ export async function readingOwner(request: Request) {
   });
   return { id: `guest:${token}`, scope: 'guest' as const };
 }
+export async function readingAccount(request: Request) {
+  const session = await auth.api.getSession({ headers: request.headers });
+  return session?.user ? { id: `user:${session.user.id}`, scope: 'account' as const, user: session.user } : null;
+}
+export async function requireReadingAccount(request: Request) {
+  const account = await readingAccount(request);
+  return account ? null : readingJson({ code: 'login_required' }, 401);
+}
 export function allowReadingWrite(request: Request) {
   const origin = request.headers.get('origin');
   return request.headers.get('sec-fetch-site') !== 'cross-site' && (!origin || origin === new URL(request.url).origin);

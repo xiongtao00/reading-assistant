@@ -1,4 +1,5 @@
 import { evaluateRequestSchema } from "@libs/reading/schemas";
+import { requireReadingAccount } from "@/components/reading/server-owner";
 
 export const runtime = "nodejs";
 
@@ -16,6 +17,8 @@ async function evaluateWithModel(input: { question: string; answer: string; sour
 
 /** Deterministic fallback keeps the local MVP usable without an AI key. */
 export async function POST(request: Request) {
+  const loginRequired = await requireReadingAccount(request);
+  if (loginRequired) return loginRequired;
   const parsed = evaluateRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return Response.json({ code: "invalid_request", message: "问题、答案和原文段落不能为空。" }, { status: 400 });

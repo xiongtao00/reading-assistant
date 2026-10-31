@@ -35,7 +35,7 @@ export const config = {
      * Application Name
      * This will be used throughout the application for branding
      */
-    name: 'TinyShip',
+    name: 'Reading Assistant',
 
     /**
      * Logo Configuration
@@ -93,7 +93,7 @@ export const config = {
       /**
        * Storage key for theme persistence
        */
-      storageKey: 'tinyship-ui-theme'
+      storageKey: 'reading-assistant-ui-theme'
     },
 
     /**

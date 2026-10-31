@@ -128,8 +128,8 @@ export const en: Locale = {
     "markerTitle": "Open question card"
 },
   common: {
-    welcome: "Welcome to TinyShip",
-    siteName: "TinyShip",
+    welcome: "Welcome to Reading Assistant",
+    siteName: "Reading Assistant",
     login: "Login",
     signup: "Sign Up",
     logout: "Logout",
@@ -202,19 +202,19 @@ export const en: Locale = {
   },
   email: {
     verification: {
-      subject: "Verify your TinyShip account",
+      subject: "Verify your Reading Assistant account",
       title: "Verify your email address",
       greeting: "Hello {{name}},",
-      message: "Thank you for registering with TinyShip. To complete your registration, please click the button below to verify your email address.",
+      message: "Thank you for registering with Reading Assistant. To complete your registration, please click the button below to verify your email address.",
       button: "Verify Email Address",
       alternativeText: "Or, copy and paste the following link into your browser:",
       expiry: "This link will expire in {{expiry_hours}} hours.",
       disclaimer: "If you didn't request this verification, please ignore this email.",
-      signature: "Happy Shipping, The TinyShip Team",
-    copyright: "© {{year}} TinyShip. All rights reserved."
+      signature: "Happy Shipping, The Reading Assistant Team",
+    copyright: "© {{year}} Reading Assistant. All rights reserved."
     },
     resetPassword: {
-      subject: "Reset your TinyShip password",
+      subject: "Reset your Reading Assistant password",
       title: "Reset your password",
       greeting: "Hello {{name}},",
       message: "We received a request to reset your password. Please click the button below to create a new password. If you didn't make this request, you can safely ignore this email.",
@@ -222,40 +222,40 @@ export const en: Locale = {
       alternativeText: "Or, copy and paste the following link into your browser:",
       expiry: "This link will expire in {{expiry_hours}} hours.",
       disclaimer: "If you didn't request a password reset, no action is required.",
-      signature: "Happy Shipping, The TinyShip Team",
-      copyright: "© {{year}} TinyShip. All rights reserved."
+      signature: "Happy Shipping, The Reading Assistant Team",
+      copyright: "© {{year}} Reading Assistant. All rights reserved."
     }
   },
   auth: {
     metadata: {
       signin: {
-        title: "TinyShip - Sign In",
-        description: "Sign in to your TinyShip account to access your dashboard, manage subscriptions, and use premium features.",
+        title: "Reading Assistant - Sign In",
+        description: "Sign in to your Reading Assistant account to access your dashboard, manage subscriptions, and use premium features.",
         keywords: "sign in, login, authentication, account access, dashboard"
       },
       signup: {
-        title: "TinyShip - Create Account",
-        description: "Create your TinyShip account and start building amazing SaaS applications with our comprehensive starter kit.",
+        title: "Reading Assistant - Create Account",
+        description: "Create your Reading Assistant account and start building amazing SaaS applications with our comprehensive starter kit.",
         keywords: "sign up, register, create account, new user, get started"
       },
       forgotPassword: {
-        title: "TinyShip - Reset Password",
-        description: "Reset your TinyShip account password securely. Enter your email to receive password reset instructions.",
+        title: "Reading Assistant - Reset Password",
+        description: "Reset your Reading Assistant account password securely. Enter your email to receive password reset instructions.",
         keywords: "forgot password, reset password, password recovery, account recovery"
       },
       resetPassword: {
-        title: "TinyShip - Create New Password",
-        description: "Create a new secure password for your TinyShip account. Choose a strong password to protect your account.",
+        title: "Reading Assistant - Create New Password",
+        description: "Create a new secure password for your Reading Assistant account. Choose a strong password to protect your account.",
         keywords: "new password, password reset, secure password, account security"
       },
       phone: {
-        title: "TinyShip - Phone Login",
-        description: "Sign in to TinyShip using your phone number. Quick and secure authentication with SMS verification.",
+        title: "Reading Assistant - Phone Login",
+        description: "Sign in to Reading Assistant using your phone number. Quick and secure authentication with SMS verification.",
         keywords: "phone login, SMS verification, mobile authentication, phone number"
       },
       wechat: {
-        title: "TinyShip - WeChat Login",
-        description: "Sign in to TinyShip using your WeChat account. Convenient authentication for Chinese users.",
+        title: "Reading Assistant - WeChat Login",
+        description: "Sign in to Reading Assistant using your WeChat account. Convenient authentication for Chinese users.",
         keywords: "WeChat login, 微信登录, social login, Chinese authentication"
       }
     },
@@ -304,7 +304,7 @@ export const en: Locale = {
       }
     },
     signup: {
-      title: "Sign up for TinyShip",
+      title: "Sign up for Reading Assistant",
       createAccount: "Create an account",
       socialSignup: "Sign up with your favorite social account",
       continueWith: "Or continue with",
@@ -510,7 +510,7 @@ export const en: Locale = {
   },
   admin: {
     metadata: {
-      title: "TinyShip - Admin Dashboard",
+      title: "Reading Assistant - Admin Dashboard",
       description: "Comprehensive admin dashboard for managing users, subscriptions, orders, and system analytics in your SaaS application.",
       keywords: "admin, dashboard, management, SaaS, analytics, users, subscriptions, orders"
     },
@@ -1066,7 +1066,7 @@ export const en: Locale = {
   },
   pricing: {
     metadata: {
-      title: "TinyShip - Pricing Plans",
+      title: "Reading Assistant - Pricing Plans",
       description: "Choose the perfect plan for your needs. Flexible pricing options including monthly, yearly, and lifetime subscriptions with premium features.",
       keywords: "pricing, plans, subscription, monthly, yearly, lifetime, premium, features"
     },
@@ -1133,12 +1133,12 @@ export const en: Locale = {
   payment: {
     metadata: {
       success: {
-        title: "TinyShip - Payment Successful",
+        title: "Reading Assistant - Payment Successful",
         description: "Your payment has been processed successfully. Thank you for your subscription and welcome to our premium features.",
         keywords: "payment, success, subscription, confirmation, premium"
       },
       cancel: {
-        title: "TinyShip - Payment Cancelled",
+        title: "Reading Assistant - Payment Cancelled",
         description: "Your payment was cancelled. You can retry the payment or contact our support team for assistance.",
         keywords: "payment, cancelled, retry, support, subscription"
       }
@@ -1177,7 +1177,7 @@ export const en: Locale = {
   },
   subscription: {
     metadata: {
-      title: "TinyShip - My Subscription",
+      title: "Reading Assistant - My Subscription",
       description: "Manage your subscription plan, view billing history, and update payment methods in your subscription dashboard.",
       keywords: "subscription, billing, payment, plan, management, dashboard"
     },
@@ -1206,7 +1206,7 @@ export const en: Locale = {
   },
   dashboard: {
     metadata: {
-      title: "TinyShip - Dashboard",
+      title: "Reading Assistant - Dashboard",
       description: "Manage your account, subscriptions, and profile settings in your personalized dashboard.",
       keywords: "dashboard, account, profile, subscription, settings, management"
     },
@@ -1537,7 +1537,7 @@ export const en: Locale = {
   },
   home: {
     metadata: {
-      title: "TinyShip - Modern Full-Stack SaaS Development Starter",
+      title: "Reading Assistant - Modern Full-Stack SaaS Development Starter",
       description: "A modern, full-featured monorepo starter kit for building SaaS applications with support for both domestic (China) and international markets. Built with Next.js/Nuxt.js, TypeScript, and comprehensive authentication.",
       keywords: "SaaS, monorepo, starter kit, Next.js, Nuxt.js, TypeScript, authentication, i18n, China market, international"
     },
@@ -1558,7 +1558,7 @@ export const en: Locale = {
     },
     features: {
       title: "Full-Stack SaaS Development Platform",
-      subtitle: "From triple-framework support to AI integration, from globalization to localization, TinyShip provides complete modern technology solutions for your business projects.",
+      subtitle: "From triple-framework support to AI integration, from globalization to localization, Reading Assistant provides complete modern technology solutions for your business projects.",
       items: [
         {
           title: "Triple Framework Support",
@@ -1616,7 +1616,7 @@ export const en: Locale = {
     },
     applicationFeatures: {
       title: "Core Application Features",
-      subtitle: "From dual-system support for domestic and international markets to AI integration, TinyShip provides complete technical solutions for your business projects.",
+      subtitle: "From dual-system support for domestic and international markets to AI integration, Reading Assistant provides complete technical solutions for your business projects.",
       items: [
         {
           title: "Dual System Support",
@@ -1715,15 +1715,15 @@ export const en: Locale = {
     },
     finalCta: {
       title: "Ready to start your voyage?",
-      subtitle: "Join thousands of users and use TinyShip to quickly build your next business project. Though it's a small boat, it's enough to take you to the shore of success. Early bird pricing only for first 100 users!",
+      subtitle: "Join thousands of users and use Reading Assistant to quickly build your next business project. Though it's a small boat, it's enough to take you to the shore of success. Early bird pricing only for first 100 users!",
       buttons: {
         purchase: "Buy Now ¥299",
         demo: "View Demo"
       }
     },
     footer: {
-      copyright: "© {year} TinyShip. All rights reserved.",
-      description: "TinyShip"
+      copyright: "© {year} Reading Assistant. All rights reserved.",
+      description: "Reading Assistant"
     },
     common: {
       demoInterface: "Feature Demo Interface",
@@ -1733,7 +1733,7 @@ export const en: Locale = {
   },
   ai: {
     metadata: {
-      title: "TinyShip - AI Assistant",
+      title: "Reading Assistant - AI Assistant",
       description: "Interact with powerful AI models including GPT-4, Qwen, and DeepSeek. Get AI assistance for coding, writing, and problem-solving.",
       keywords: "AI, assistant, chatbot, GPT-4, artificial intelligence, machine learning, conversation"
     },
@@ -1792,7 +1792,7 @@ export const en: Locale = {
     },
     image: {
       metadata: {
-        title: "TinyShip - AI Image Generation",
+        title: "Reading Assistant - AI Image Generation",
         description: "Generate stunning images using AI. Powered by Qwen-Image, fal.ai Flux, OpenAI DALL-E, and Google Gemini.",
         keywords: "AI, image generation, DALL-E, Flux, Qwen, Gemini, text to image, art, creative"
       },
@@ -1870,7 +1870,7 @@ export const en: Locale = {
     },
     video: {
       metadata: {
-        title: "TinyShip - AI Video Generation",
+        title: "Reading Assistant - AI Video Generation",
         description: "Generate stunning videos using AI. Powered by fal.ai, Volcengine Seedance, and Aliyun Wanxiang.",
         keywords: "AI, video generation, text to video, Seedance, Wanxiang, Luma, creative"
       },
@@ -1962,7 +1962,7 @@ export const en: Locale = {
   },
   premiumFeatures: {
     metadata: {
-      title: "TinyShip - Premium Features",
+      title: "Reading Assistant - Premium Features",
       description: "Explore all the premium features available with your subscription. Access advanced tools, AI assistance, and enhanced functionality.",
       keywords: "premium, features, advanced, tools, subscription, benefits, enhanced"
     },
@@ -2155,7 +2155,7 @@ export const en: Locale = {
   },
   docs: {
     home: {
-      title: "TinyShip Docs",
+      title: "Reading Assistant Docs",
       subtitle: "Built with Fumadocs",
       description: "A static site project based on Fumadocs, perfect for documentation, blogs, and static pages.",
       cta: {
@@ -2169,7 +2169,7 @@ export const en: Locale = {
     },
     blog: {
       title: "Blog",
-      description: "Latest articles and updates from the TinyShip team",
+      description: "Latest articles and updates from the Reading Assistant team",
       allPosts: "All Posts",
       previousPage: "← Previous",
       nextPage: "Next →",
@@ -2211,9 +2211,9 @@ export const en: Locale = {
   },
   blog: {
     metadata: {
-      title: "TinyShip - Blog",
-      description: "Read the latest articles and updates from the TinyShip team.",
-      keywords: "blog, articles, updates, TinyShip, SaaS"
+      title: "Reading Assistant - Blog",
+      description: "Read the latest articles and updates from the Reading Assistant team.",
+      keywords: "blog, articles, updates, Reading Assistant, SaaS"
     },
     title: "Blog",
     subtitle: "Latest articles and updates",

@@ -7,7 +7,7 @@ import { config } from '@config';
 /**
  * 默认发件人邮箱
  */
-const DEFAULT_FROM = config.email.defaultFrom || 'noreply@tinyship.co';
+const DEFAULT_FROM = config.email.defaultFrom || 'noreply@reading-assistant.co';
 
 /**
  * 基础发送邮件配置，扩展自EmailOptions

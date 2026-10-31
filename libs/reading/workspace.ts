@@ -17,6 +17,7 @@ export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupporte
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'loginRequired' | 'syncFailed' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' | 'loginRequired' }; cacheWarning: boolean; restored: boolean;
+  associationCandidate?: ReadingDocument;
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
@@ -498,7 +499,15 @@ export class ReadingWorkspace {
           id: document.id, fingerprint: document.fingerprint, title: document.title, format: document.format, syncMode: mode,
           ...(mode === 'full' ? { snapshot: file.deviceSnapshot } : {}),
         }) });
-        if (!response.ok) throw new Error('sync_registration_failed');
+        if (!response.ok) {
+          const payload = await response.json().catch(() => ({})) as { code?: string; candidate?: ReadingDocument };
+          if (payload.code === 'association_required' && payload.candidate && valid()) {
+            file.view.associationCandidate = payload.candidate;
+            this.emit();
+            return;
+          }
+          throw new Error('sync_registration_failed');
+        }
         const data = await response.json() as { document: ReadingDocument };
         if (!valid()) return;
         file.session.document = { ...file.session.document, contentVersionId: data.document.contentVersionId };
@@ -530,6 +539,49 @@ export class ReadingWorkspace {
       file.view.error = 'syncFailed';
       this.emit();
     }
+  }
+  async confirmAssociation(id = this.activeId) {
+    const file = id ? this.files.get(id) : undefined;
+    const candidate = file?.view.associationCandidate;
+    if (!file || !candidate || file.view.scope !== 'account' || candidate.format !== file.session.document.format || candidate.fingerprint !== file.session.document.fingerprint) return;
+    const mode = file.session.document.state.syncMode === 'local' ? this.defaultSyncMode === 'local' ? 'progress' : this.defaultSyncMode : this.defaultSyncMode;
+    if (mode === 'full') { file.view.error = 'syncFailed'; this.emit(); return; }
+    const response = await fetch('/api/reading/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: candidate.id, fingerprint: candidate.fingerprint, title: candidate.title, format: candidate.format, syncMode: mode }) });
+    if (!response.ok) { file.view.error = 'syncFailed'; this.emit(); return; }
+    const data = await response.json() as { document: ReadingDocument };
+    const local = file.session.document.state, cloud = data.document.state;
+    const cards = [...cloud.cards];
+    for (const card of local.cards) {
+      const existing = cards.find(item => item.id === card.id);
+      if (!existing) cards.push(card);
+      else if (JSON.stringify(existing) !== JSON.stringify(card)) cards.push({ ...card, id: crypto.randomUUID() });
+    }
+    const marks = [...(cloud.marks || [])];
+    for (const mark of local.marks || []) {
+      const existing = marks.find(item => item.id === mark.id);
+      if (!existing) marks.push(mark);
+      else if (JSON.stringify(existing) !== JSON.stringify(mark)) marks.push({ ...mark, id: crypto.randomUUID() });
+    }
+    const merged = { ...local, ...cloud, syncMode: mode as ReadingSyncMode, cards, marks, currentPage: local.currentPage };
+    const oldId = file.view.id;
+    let migratedCacheId: string | null = null;
+    try {
+      const original = await fetch(file.view.url);
+      if (original.ok) migratedCacheId = await cacheReadingFile(new File([await original.blob()], file.view.name), candidate.id, { scope: 'account', ownerId: this.options.accountId });
+    } catch { /* The open tab remains usable; the next explicit import can rebuild its cache. */ }
+    if (migratedCacheId) {
+      if (file.cacheId) void removeCachedFile(file.cacheId).catch(() => {});
+      this.cachedOrder = this.cachedOrder.filter(value => value !== file.cacheId);
+      this.cachedOrder.push(migratedCacheId);
+      file.cacheId = migratedCacheId;
+    }
+    file.session.document = { ...data.document, state: merged };
+    file.view.reading = { ...file.view.reading, document: file.session.document, status: mode === 'local' ? 'local' : 'pending' };
+    file.session.update(merged, true);
+    this.files.delete(oldId); file.view.id = candidate.id; file.view.associationCandidate = undefined; this.files.set(candidate.id, file); this.activeId = candidate.id;
+    localStorage.setItem(`reading-device-identity-v1:${this.options.accountId}:${candidate.format}:${candidate.fingerprint}`, candidate.id);
+    file.cloudRegistered = true;
+    this.emit();
   }
   async close(id = this.activeId) {
     if (!id) return;

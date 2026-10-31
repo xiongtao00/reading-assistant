@@ -108,6 +108,8 @@ export const en: Locale = {
     syncFull: "Sync everything",
     localOnly: "Saved on this device only; reading results were not uploaded.",
     syncFailed: "Sync failed. The original file remains on this device; try again later.",
+    associationRequired: "A cloud document with the same file contents already exists. Confirm before associating this device.",
+    confirmAssociation: "Associate with this cloud document",
     cloudLibrary: "Cloud documents",
     cloudTrash: "Cloud trash",
     cloudTrashHint: "Deleted cloud data can be restored for 30 days. Local copies remain on each device.",

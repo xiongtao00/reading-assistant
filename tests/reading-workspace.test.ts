@@ -89,6 +89,31 @@ describe('multiple open reading documents', () => {
     expect(view.files[0].reading.document.state.syncMode).toBe('local');
     expect(fetcher).not.toHaveBeenCalled();
   });
+  it('requires confirmation before associating a same-fingerprint cloud document', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Association source.'], 'associate.txt')]);
+    const localId = view.files[0].id;
+    const candidate = { ...view.files[0].reading.document, id: 'c'.repeat(64), state: { ...emptyReadingState(), syncMode: 'progress' as const } };
+    let registration = 0;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/reading/documents' && init?.method === 'POST') {
+        registration++;
+        return registration === 1 ? Response.json({ code: 'association_required', candidate }, { status: 409 }) : Response.json({ document: candidate });
+      }
+      if (init?.method === 'PUT') return Response.json({ document: { ...candidate, revision: 1 } });
+      return Response.json({ document: candidate });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.setSyncMode('progress', localId);
+    expect(view.files[0].reading.document.id).toBe(localId);
+    expect(view.files[0].associationCandidate?.id).toBe(candidate.id);
+    await workspace.confirmAssociation(localId);
+    expect(view.files[0].id).toBe(candidate.id);
+    expect(view.files[0].reading.document.id).toBe(candidate.id);
+    expect(view.files[0].reading.document.state.syncMode).toBe('progress');
+    expect(fetcher.mock.calls.filter(call => call[0] === '/api/reading/documents' && call[1]?.method === 'POST')).toHaveLength(2);
+  });
   it('applies the saved default only to newly imported files and preserves existing overrides', async () => {
     workspace.dispose();
     workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });

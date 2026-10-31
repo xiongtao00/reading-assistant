@@ -1547,3 +1547,9 @@ pending; these browser checks do not establish native readiness.
 - Static app includes the PDF worker, parsers and math fonts. Cold reload offline restores local TXT/PDF without any API request; application-resource caching must never include API responses.
 - Capacitor and Tauri consume `reader-client/dist`. iOS SPM project is checked in; `sync:ios` builds and copies real assets. Apple unsigned compilation runs in the added workflow and remains unexecuted locally because full Xcode/Rust/Cargo are absent.
 - Verified: 267 unit tests; Next, standalone, Nuxt and TanStack typechecks; Next webpack and standalone production builds; 9 Web, 3 standalone and 5 PDF Chromium scenarios pass. These are not native PDF/share/IME/login acceptance results.
+
+### Cross-device content fingerprint association (2026-10-31)
+
+- When an account device enables result sync for bytes whose SHA-256 matches an existing cloud document, registration returns the candidate without changing local data.
+- The reader displays the candidate and requires an explicit user confirmation. Confirmation adopts the cloud logical document ID, re-caches the local original under that ID, and merges cards/marks; differing same-ID objects receive new local IDs so neither result is discarded.
+- Verified at the workspace unit level; native and multi-browser account E2E still require the configured auth/database environment.

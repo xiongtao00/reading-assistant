@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     const owner = await readingOwner(request);
     const { snapshot: ignored, ...metadata } = input;
     const result = await registerSyncedReadingDocument(owner.id, metadata);
+    if (result.status === 'association_required') return readingJson({ code: result.status, candidate: result.document }, 409);
     if (result.status !== 'ready') return readingJson({ code: result.status }, 409);
     if (snapshot) await saveDeviceReadingSnapshot(owner.id, snapshot);
     const version = await ensureReadingVersion(owner.id, input.id, input.fingerprint);

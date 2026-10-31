@@ -1,8 +1,10 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { Share } from '@capacitor/share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
+
+const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void> }>('ReadingSecureCredentials');
 
 /** Native adapter. Bearer credentials are intentionally not persisted here. */
 export async function createCapacitorPlatform(): Promise<ReadingPlatform | null> {
@@ -34,5 +36,8 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
       if (url.protocol !== 'https:' && url.protocol !== 'readingassistant:') throw new Error('invalid_login_callback');
       await Browser.open({ url: url.href, presentationStyle: 'popover' });
     },
+    async saveCredential(key: string, value: string) { await SecureCredentials.save({ key, value }); },
+    async loadCredential(key: string) { return (await SecureCredentials.load({ key })).value || null; },
+    async removeCredential(key: string) { await SecureCredentials.remove({ key }); },
   };
 }

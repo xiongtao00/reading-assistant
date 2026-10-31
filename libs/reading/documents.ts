@@ -1,7 +1,7 @@
 import { readingConfig, type ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
 import { and, eq, gt, isNull, lte } from 'drizzle-orm';
-import { db, readingDocument, readingImportSnapshot } from '@libs/database';
+import { db, readingDocument, readingImportSnapshot, readingSyncOperation } from '@libs/database';
 import { getReadingImport } from './imports';
 import { resolvesReference } from './import-model';
 import { emptyReadingState, readingStateSchema, type ReadingDocument, type ReadingState, type ReadingCard } from './session';
@@ -59,7 +59,7 @@ export async function openReadingDocument(ownerId: string, fingerprint: string, 
     .onConflictDoNothing({ target: readingDocument.id });
   return (await getReadingDocument(ownerId, id))!;
 }
-export async function saveReadingDocument(ownerId: string, id: string, revision: number, state: ReadingState) {
+export async function saveReadingDocument(ownerId: string, id: string, revision: number, state: ReadingState, operationId?: string) {
   const normalizedState = readingStateSchema.parse(state);
   if (ownerId.startsWith('user:') && normalizedState.syncMode === 'local') {
     const document = await getReadingDocument(ownerId, id);
@@ -67,6 +67,11 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
   }
   const current = await getReadingDocument(ownerId, id);
   if (!current) return { status: 'missing' as const };
+  if (operationId) {
+    const [completed] = await db.select({ revision: readingSyncOperation.revision }).from(readingSyncOperation)
+      .where(and(eq(readingSyncOperation.id, operationId), eq(readingSyncOperation.ownerId, ownerId), eq(readingSyncOperation.documentId, id))).limit(1);
+    if (completed) return { status: 'saved' as const, document: { ...current, revision: completed.revision } };
+  }
   if (current.state.identity) {
     if (normalizedState.identity && JSON.stringify(normalizedState.identity) !== JSON.stringify(current.state.identity)) return { status: 'conflict' as const };
     normalizedState.identity = current.state.identity;
@@ -101,7 +106,15 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
   }
   const [row] = await db.update(readingDocument).set({ state: normalizedState, syncMode: normalizedState.syncMode || 'local', revision: revision + 1, updatedAt: new Date() })
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
-  if (row) return { status: 'saved' as const, document: present(row) };
+  if (row) {
+    if (operationId) await db.insert(readingSyncOperation).values({ id: operationId, ownerId, documentId: id, revision: row.revision }).onConflictDoNothing();
+    return { status: 'saved' as const, document: present(row) };
+  }
+  if (operationId) {
+    const [completed] = await db.select({ revision: readingSyncOperation.revision }).from(readingSyncOperation)
+      .where(and(eq(readingSyncOperation.id, operationId), eq(readingSyncOperation.ownerId, ownerId), eq(readingSyncOperation.documentId, id))).limit(1);
+    if (completed) return { status: 'saved' as const, document: { ...(await getReadingDocument(ownerId, id))!, revision: completed.revision } };
+  }
   return { status: (await getReadingDocument(ownerId, id)) ? 'conflict' as const : 'missing' as const };
 }
 export async function setReadingStorageKey(ownerId: string, id: string, storageKey: string) {

@@ -35,7 +35,7 @@ export { creditTransaction } from './schema/credit-transaction'
 export { commission } from './schema/commission'
 export { withdrawal } from './schema/withdrawal'
 export { blogPost } from './schema/blog-post'
-export { readingBook, readingCard, readingDocument, readingDocumentVersion, readingImportSnapshot, readingWebPage, readingWebImage } from './schema/reading'
+export { readingBook, readingCard, readingDocument, readingDocumentVersion, readingSyncOperation, readingImportSnapshot, readingWebPage, readingWebImage } from './schema/reading'
 
 // Build a schema object for drizzle() initialization from proxy exports.
 // Proxy modules return the correct dialect's tables at runtime.

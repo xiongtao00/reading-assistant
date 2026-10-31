@@ -7,6 +7,7 @@ export const readingBook = impl.readingBook; export const readingCard = impl.rea
 
 export const readingDocument = impl.readingDocument;
 export const readingDocumentVersion = impl.readingDocumentVersion;
+export const readingSyncOperation = impl.readingSyncOperation;
 
 export const readingImportSnapshot = impl.readingImportSnapshot;
 

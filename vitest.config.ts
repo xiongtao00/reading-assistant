@@ -10,6 +10,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      '@': resolve(__dirname, './apps/next-app'),
       '@config': resolve(__dirname, './config.ts'),
       '@libs': resolve(__dirname, './libs'),
       '@tests': resolve(__dirname, './tests'),

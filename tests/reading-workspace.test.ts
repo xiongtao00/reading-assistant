@@ -45,6 +45,36 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('reopens ephemeral guest files without creating account records', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ document: docs[0], scope: 'guest' })));
+    await workspace.open([files()[0]]);
+    workspace.dispose();
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ document: docs[0], scope: 'guest' }));
+    vi.stubGlobal('fetch', fetcher);
+    workspace = new ReadingWorkspace(value => { view = value; });
+    await workspace.restore();
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0].scope).toBe('guest');
+    expect(fetcher.mock.calls[1][0]).toBe('/api/reading/parse');
+    expect(fetcher.mock.calls[1][1].headers['X-Reading-Guest-Only']).toBe('1');
+    expect(workspace.dirty).toBe(false);
+  });
+  it('retains a guest original without importing it when the account changes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ document: docs[0], scope: 'guest' })));
+    await workspace.open([files()[0]]);
+    const cachedId = cache.pointer.ids[0];
+    workspace.dispose();
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ code: 'account_changed' }, { status: 409 })));
+    workspace = new ReadingWorkspace(value => { view = value; });
+    await workspace.restore();
+    expect(view.files).toHaveLength(0);
+    expect(view.restoreFailed).toBe(true);
+    expect(cache.records.has(cachedId)).toBe(true);
+  });
   it('lets guests browse without saving and blocks creation of reading results', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ document: docs[0], scope: 'guest' }));
     vi.stubGlobal('fetch', fetcher);

@@ -5,7 +5,7 @@ const activeKey = 'reading-active-file-v1';
 const workspaceKey = 'reading-workspace-v2';
 export type CachedWorkspace = { ids: string[]; activeId: string | null };
 export type CachedReadingResource = { path: string; blob: Blob; type: string };
-export type ReadingFileContext = { resources?: CachedReadingResource[]; path?: string };
+export type ReadingFileContext = { resources?: CachedReadingResource[]; path?: string; scope?: 'guest' | 'account' };
 export type CachedReadingFile = ReadingFileContext & { id: string; documentId: string; name: string; type: string; blob: Blob };
 
 async function database(): Promise<IDBDatabase> {

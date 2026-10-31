@@ -1,7 +1,7 @@
 import { createReadingImportSnapshot, getReadingImport, saveReadingImport } from '@libs/reading/imports';
 import { ReadingParseError } from "@libs/reading/text-parser";
 import { documentId, fileFingerprint, findReadingDocumentByFingerprint, getReadingDocument, openReadingDocument, setReadingStorageKey } from "@libs/reading/documents";
-import { readingConfig, readingFormat } from "@libs/reading/session";
+import { emptyReadingState, readingConfig, readingFormat } from "@libs/reading/session";
 import { readingOwner, allowReadingWrite, readingJson } from "@/components/reading/server-owner";
 import { parseReadingImport } from "@libs/reading/import-parser.server";
 import { ensureReadingVersion } from '@libs/reading/versions.server';
@@ -28,7 +28,15 @@ export async function POST(request: Request) {
   if (file.size > readingConfig.maxFileBytes) return readingJson({ code: "file_too_large" }, 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const owner = await readingOwner(request);
+  if (request.headers.get('x-reading-guest-only') === '1' && owner.scope !== 'guest') return readingJson({ code: 'account_changed' }, 409);
   const fingerprint = fileFingerprint(bytes);
+  if (owner.scope === 'guest') {
+    const content = await parseReadingImport(bytes, format, name);
+    if (!content.blocks.length) return readingJson({ code: 'no_text' }, 422);
+    const id = documentId(owner.id, fingerprint, format);
+    const snapshot = createReadingImportSnapshot(id, { kind: 'file', name, format, fingerprint, mediaType: file.type || 'application/octet-stream', byteLength: file.size }, content);
+    return readingJson({ status: 'ready', scope: 'guest', document: { id, title: name, fingerprint, format, revision: 0, state: emptyReadingState(), import: { snapshotId: snapshot.snapshotId, modelVersion: snapshot.modelVersion, parser: snapshot.parser } }, snapshot });
+  }
   const existing = await findReadingDocumentByFingerprint(owner.id, fingerprint, format) || await getReadingDocument(owner.id, documentId(owner.id, fingerprint, format));
   const snapshot = existing && await getReadingImport(owner.id, existing.id);
   if (snapshot) return readingJson({ status: "ready", document: existing, snapshot, scope: owner.scope });

@@ -263,7 +263,7 @@ export class ReadingWorkspace {
           const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path, data.snapshot);
           if (!this.current(token)) return;
           let cacheId: string | null = null;
-          try { cacheId = await cacheReadingFile(file, data.document.id, { path, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
+          try { cacheId = await cacheReadingFile(file, data.document.id, { path, scope: data.scope, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
           if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
           if (existing) {
             const previousCacheId = existing.cacheId;
@@ -307,7 +307,10 @@ export class ReadingWorkspace {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); continue;
           }
-          const response = await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          let response = await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          if (response.status === 404 && file.scope === 'guest' && file.type !== 'application/x-reading-web') {
+            response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-Reading-Guest-Only': '1' }, body: file.blob, signal: AbortSignal.timeout(60000) });
+          }
           if (!this.current(token)) return;
           if (response.status === 404) {
             // Cloud deletion or an account switch must never destroy a local original.

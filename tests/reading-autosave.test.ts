@@ -10,6 +10,20 @@ const response = (revision: number) => new Response(JSON.stringify({ document: {
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('durable autosave queue', () => {
+  it('reuses one operation ID when a save is retried', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+      .mockResolvedValueOnce(response(1));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave({ ...document(), state: { ...emptyReadingState(), syncMode: 'progress' } }, () => {});
+    session.update({ ...session.document.state, currentPage: 4 });
+    await session.flush();
+    await session.flush();
+    const first = JSON.parse(fetch.mock.calls[0][1].body);
+    const second = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(first.operationId).toMatch(/[0-9a-f-]{36}/i);
+    expect(second.operationId).toBe(first.operationId);
+  });
   it.each([404, 410])('retains the latest draft locally and stops uploading after cloud access returns %s', async status => {
     const fetch = vi.fn().mockResolvedValue(new Response('{}', { status })); vi.stubGlobal('fetch', fetch);
     const session = new ReadingAutosave({ ...document(), state: { ...emptyReadingState(), syncMode: 'progress' } }, () => {});

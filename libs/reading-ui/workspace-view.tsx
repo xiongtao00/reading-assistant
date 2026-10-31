@@ -321,6 +321,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
           {file?.associationCandidate && <div role="alert"><p>{text.associationRequired}</p><button type="button" onClick={() => void manager.current?.confirmAssociation(file.id)}>{text.confirmAssociation}</button></div>}
           {(reading.status === 'error' || reading.status === 'conflict' || reading.status === 'loginRequired') && <p role="alert">{text[reading.status]}</p>}
           {reading.status === 'local' && <p role="status">{text.localOnly}</p>}
+          {reading.cloudUnavailable && <p role="status">{text.cloudUnavailableLocal}</p>}
           {reading.status === 'error' && <button onClick={() => void manager.current?.retrySave()}>{text.retry}</button>}
           {reading.status === 'conflict' && <>
             <p>{text.combineConflictHint}</p>

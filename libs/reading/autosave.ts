@@ -3,7 +3,7 @@ import { readingStateSchema, type ReadingDocument, type ReadingState } from './s
 import { combineReadingConflict } from './conflict';
 
 export type SaveStatus = 'saved' | 'local' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
-export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean };
+export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean; cloudUnavailable?: boolean };
 type Draft = { writer?: string; baseRevision: number; state: ReadingState };
 const key = (id: string) => `reading-draft-v1:${id}`;
 
@@ -12,11 +12,13 @@ export class ReadingAutosave {
   document: ReadingDocument;
   status: SaveStatus = 'saved';
   localBackupAvailable = true;
+  private cloudUnavailable = false;
   private pending = false;
   private timer?: ReturnType<typeof setTimeout>;
   private inFlight?: Promise<void>;
   private disposed = false;
   private writer = crypto.randomUUID();
+  private changeVersion = 0;
   constructor(document: ReadingDocument, private publish: (view: ReadingView) => void, private writable = true) {
     this.document = document;
     if (!writable) { this.emit(); return; }
@@ -40,7 +42,15 @@ export class ReadingAutosave {
     if (this.status === 'pending') this.schedule();
   }
   get dirty() { return this.pending || Boolean(this.inFlight); }
-  private emit() { if (!this.disposed) this.publish({ document: this.document, status: this.status, localBackupAvailable: this.localBackupAvailable }); }
+  private emit() { if (!this.disposed) this.publish({ document: this.document, status: this.status, localBackupAvailable: this.localBackupAvailable, ...(this.cloudUnavailable ? { cloudUnavailable: true } : {}) }); }
+  private retainLocally() {
+    this.document = { ...this.document, state: { ...this.document.state, syncMode: 'local' } };
+    this.cloudUnavailable = true;
+    this.backup();
+    this.pending = !this.localBackupAvailable;
+    this.status = this.pending ? 'error' : 'local';
+    this.emit();
+  }
   private backup() {
     if (this.disposed) return;
     try {
@@ -63,10 +73,12 @@ export class ReadingAutosave {
   update(state: ReadingState, immediate = false) {
     if (!this.writable) return;
     if (JSON.stringify(state) === JSON.stringify(this.document.state)) return;
+    this.changeVersion++;
     this.document = { ...this.document, state };
+    if (state.syncMode !== 'local') this.cloudUnavailable = false;
     this.pending = true;
     this.backup();
-    if (this.status !== 'conflict') {
+    if (this.status !== 'conflict' || state.syncMode === 'local') {
       this.status = 'pending';
       if (immediate) void this.flush(); else this.schedule();
     }
@@ -100,9 +112,10 @@ export class ReadingAutosave {
           // Drafts also survive a failed or oversized keepalive request.
           keepalive: new Blob([JSON.stringify({ revision, state })]).size < 60000,
         });
+        if (response.status === 404 || response.status === 410) { this.retainLocally(); return; }
         if (!response.ok) {
           this.pending = true;
-          this.status = response.status === 401 ? 'loginRequired' : response.status === 409 ? 'conflict' : 'error';
+          this.status = this.document.state.syncMode === 'local' ? 'pending' : response.status === 401 ? 'loginRequired' : response.status === 409 ? 'conflict' : 'error';
           return;
         }
         const data = await response.json() as { document: ReadingDocument; persisted?: boolean };
@@ -114,7 +127,7 @@ export class ReadingAutosave {
             try { this.removeBackup(); } catch { this.localBackupAvailable = false; }
           }
         }
-      } catch { this.pending = true; this.status = 'error'; }
+      } catch { this.pending = true; this.status = this.document.state.syncMode === 'local' ? 'pending' : 'error'; }
       finally { this.inFlight = undefined; this.emit(); }
     })();
     await this.inFlight;
@@ -125,6 +138,8 @@ export class ReadingAutosave {
     if (!this.writable || this.disposed || this.status !== 'conflict') return;
     try {
       const response = await fetch(`/api/reading/documents/${this.document.id}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (this.disposed || this.status !== 'conflict') return;
+      if (response.status === 404 || response.status === 410) { this.retainLocally(); return; }
       if (!response.ok) throw new Error('remote_unavailable');
       const { document } = await response.json() as { document: ReadingDocument };
       if (this.disposed || this.status !== 'conflict') return;
@@ -136,13 +151,21 @@ export class ReadingAutosave {
       await this.flush();
     } catch {
       // A failed merge keeps the draft and the conflict controls available.
-      this.status = 'conflict'; this.emit();
+      if (!this.disposed && this.status === 'conflict') this.emit();
     }
   }
   async reloadRemote() {
-    const response = await fetch(`/api/reading/documents/${this.document.id}`, { cache: 'no-store' });
+    if (this.disposed || this.document.state.syncMode === 'local') return;
+    const version = this.changeVersion;
+    const response = await fetch(`/api/reading/documents/${this.document.id}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (this.disposed || version !== this.changeVersion) return;
+    if (response.status === 404 || response.status === 410) { this.retainLocally(); return; }
     if (!response.ok) { this.status = 'error'; this.emit(); return; }
     const { document } = await response.json() as { document: ReadingDocument };
+    if (this.disposed || version !== this.changeVersion) return;
+    // Validate identity and reference compatibility even when the user elects
+    // to replace local results; a reload must not switch the open original.
+    combineReadingConflict(this.document, document);
     clearTimeout(this.timer);
     this.document = document; this.pending = false; this.status = 'saved';
     try { this.removeBackup(); } catch { this.localBackupAvailable = false; }

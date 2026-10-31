@@ -209,6 +209,7 @@ export class ReadingWorkspace {
     let latest!: ReadingView;
     const session = new ReadingAutosave(document, reading => {
       latest = reading;
+      if (managed && reading.cloudUnavailable) managed.cloudRegistered = false;
       if ((managed?.deviceSnapshot || deviceSnapshot) && this.options.accountId) {
         try { localStorage.setItem(this.deviceKey(reading.document.id), JSON.stringify({ document: reading.document, snapshot: managed?.deviceSnapshot || deviceSnapshot, registered: managed?.cloudRegistered ?? registered })); }
         catch { reading.localBackupAvailable = false; }
@@ -603,11 +604,14 @@ export class ReadingWorkspace {
     try {
       await file.session.flush();
       if (!valid()) return;
+      if (file.session.document.state.syncMode !== 'full') return;
       if (file.session.dirty) throw new Error('save_before_original_upload');
       const source = await fetch(file.view.url);
       if (!valid()) return;
       if (!source.ok) throw new Error('local_file_unavailable');
-      const upload = await fetch(`/api/reading/documents/${file.view.id}/file`, { method: 'POST', headers: { 'Content-Type': source.headers.get('content-type') || 'application/octet-stream' }, body: await source.blob() });
+      const body = await source.blob();
+      if (!valid() || file.session.document.state.syncMode !== 'full') return;
+      const upload = await fetch(`/api/reading/documents/${file.view.id}/file`, { method: 'POST', headers: { 'Content-Type': source.headers.get('content-type') || 'application/octet-stream' }, body });
       if (!upload.ok) throw new Error('original_upload_failed');
       const data = await upload.json() as { storageKey?: string };
       if (!valid()) return;

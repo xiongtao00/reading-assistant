@@ -257,3 +257,48 @@ test('confirmed cloud association saves merged results and restores the adopted 
   await expect(page.getByRole('tab', { name: 'associate.txt', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('Edit after association');
 });
+
+test('cloud removal retains the local original and draft until sync is explicitly enabled again', async ({ page }) => {
+  let removed = true, registrations = 0, saves = 0;
+  let document: Record<string, unknown>;
+  await page.route('**/api/reading/documents', async route => {
+    registrations++;
+    const body = route.request().postDataJSON();
+    document = { ...body, revision: 0, state: { cards: [], currentPage: 1, scale: 1.25, syncMode: 'progress' } };
+    await route.fulfill({ json: { document } });
+  });
+  await page.route('**/api/reading/documents/*', async route => {
+    saves++;
+    if (removed) await route.fulfill({ status: 404, json: { code: 'not_found' } });
+    else {
+      const body = route.request().postDataJSON();
+      await route.fulfill({ json: { document: { ...document, state: body.state, revision: body.revision + 1 } } });
+    }
+  });
+  await page.goto('/en');
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'retained.txt', mimeType: 'text/plain', buffer: Buffer.from('The original remains on this device after cloud removal.') });
+  await page.getByTestId('reading-paragraph').first().evaluate(element => {
+    const range = document.createRange(); range.selectNodeContents(element.querySelector('p') || element);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('Keep this draft after cloud deletion');
+  const saveState = page.getByTestId('reading-save-state');
+  await saveState.getByRole('combobox').selectOption('progress');
+  await expect(saveState.getByText('Cloud access to this document is unavailable.', { exact: false })).toBeVisible();
+  await expect(saveState).toHaveAttribute('data-status', 'local');
+  await expect(saveState.getByRole('combobox')).toHaveValue('local');
+  expect(registrations).toBe(1); expect(saves).toBe(1);
+  removed = false;
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('A newer local draft after deletion');
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).blur();
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'retained.txt', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('A newer local draft after deletion');
+  await expect(saveState.getByRole('combobox')).toHaveValue('local');
+  expect(registrations).toBe(1); expect(saves).toBe(1);
+  await saveState.getByRole('combobox').selectOption('progress');
+  await expect(saveState).toHaveAttribute('data-status', 'saved');
+  expect(registrations).toBe(2); expect(saves).toBe(2);
+});

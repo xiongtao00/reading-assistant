@@ -10,6 +10,82 @@ const response = (revision: number) => new Response(JSON.stringify({ document: {
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('durable autosave queue', () => {
+  it.each([404, 410])('retains the latest draft locally and stops uploading after cloud access returns %s', async status => {
+    const fetch = vi.fn().mockResolvedValue(new Response('{}', { status })); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave({ ...document(), state: { ...emptyReadingState(), syncMode: 'progress' } }, () => {});
+    session.update({ ...session.document.state, currentPage: 8 });
+    await session.flush();
+    expect(session.document.state).toMatchObject({ syncMode: 'local', currentPage: 8 });
+    expect(session.status).toBe('local'); expect(session.dirty).toBe(false);
+    expect(JSON.parse(localStorage.getItem('reading-draft-v1:doc-a')!).state.syncMode).toBe('local');
+    session.update({ ...session.document.state, currentPage: 9 });
+    await session.flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockResolvedValue(response(1));
+    const restored = new ReadingAutosave(document(), () => {});
+    await restored.flush();
+    expect(restored.document.state).toMatchObject({ syncMode: 'local', currentPage: 9 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    restored.update({ ...restored.document.state, syncMode: 'progress' });
+    await restored.flush();
+    expect(fetch).toHaveBeenCalledTimes(2); expect(restored.status).toBe('saved');
+  });
+  it('retains edits made while a missing-cloud save was in flight', async () => {
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; })); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 3 }, true);
+    session.update({ ...session.document.state, currentPage: 9 });
+    finish(new Response('{}', { status: 404 }));
+    await session.flush();
+    expect(session.document.state).toMatchObject({ currentPage: 9, syncMode: 'local' });
+    expect(JSON.parse(localStorage.getItem('reading-draft-v1:doc-a')!).state.currentPage).toBe(9);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('can stop sync during a conflict without losing the local draft', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response('{}', { status: 409 })); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 6 }); await session.flush();
+    expect(session.status).toBe('conflict');
+    session.update({ ...session.document.state, syncMode: 'local' }); await session.flush();
+    expect(session.status).toBe('local'); expect(session.dirty).toBe(false);
+    expect(session.document.state.currentPage).toBe(6); expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each([401, 409, 503])('keeps a local sync-stop choice after an older request fails with %s', async status => {
+    let finish!: (value: Response) => void;
+    const fetch = vi.fn().mockImplementation(() => new Promise(resolve => { finish = resolve; })); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 6 }, true);
+    session.update({ ...session.document.state, syncMode: 'local', currentPage: 9 });
+    finish(new Response('{}', { status })); await session.flush();
+    expect(session.status).toBe('local'); expect(session.dirty).toBe(false);
+    expect(session.document.state).toMatchObject({ currentPage: 9, syncMode: 'local' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each(['reload', 'combine'] as const)('keeps a draft locally when %s discovers cloud removal', async operation => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 409 })).mockResolvedValue(new Response('{}', { status: 404 })); vi.stubGlobal('fetch', fetch);
+    let view!: ReadingView;
+    const session = new ReadingAutosave(document(), value => { view = value; });
+    session.update({ ...session.document.state, currentPage: 7 }); await session.flush();
+    if (operation === 'reload') await session.reloadRemote(); else await session.combineRemote();
+    expect(view.cloudUnavailable).toBe(true);
+    expect(view.document.state).toMatchObject({ currentPage: 7, syncMode: 'local' });
+    expect(view.status).toBe('local');
+  });
+  it('ignores a late cloud reload after the user stops sync and edits locally', async () => {
+    let finish!: (value: Response) => void;
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('{}', { status: 409 }))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 6 }); await session.flush();
+    const reload = session.reloadRemote();
+    session.update({ ...session.document.state, syncMode: 'local', currentPage: 9 }); await session.flush();
+    finish(Response.json({ document: { ...document(), revision: 5, state: { ...emptyReadingState(), currentPage: 2 } } }));
+    await reload;
+    expect(session.document.state).toMatchObject({ syncMode: 'local', currentPage: 9 });
+    expect(session.status).toBe('local');
+  });
   it('keeps both result sets and saves against the freshly fetched revision after explicit conflict resolution', async () => {
     const mark = { id: crypto.randomUUID(), sourceText: 'local selection', page: 1 };
     const remote = { ...document(), revision: 5, state: { ...emptyReadingState(), marks: [{ id: crypto.randomUUID(), sourceText: 'remote selection', page: 2 }] } };

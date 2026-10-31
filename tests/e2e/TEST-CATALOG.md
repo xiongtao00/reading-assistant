@@ -1577,6 +1577,10 @@ pending; these browser checks do not establish native readiness.
 
 ### Explicit keep-both conflict resolution (2026-10-31)
 
+- If saving, reloading or fetching a conflict receives 404/410 for the cloud record, keep the original and latest local draft, persist local-only mode and stop further cloud requests. Show that cloud access is unavailable. A restored cloud copy must not resume uploading until the user explicitly enables sync.
+- Choosing this-device-only during a conflict must preserve and durably save the local draft without requiring a cloud merge. A late missing-record response for an older cloud request must not undo that local choice or edits made while the request was in flight.
+- Verified: 385 unit tests across 59 files, 11 Web account/version review scenarios and 5 standalone scenarios. Cloud removal blocks original upload, preserves local edits across reload and requires explicit registration to resume syncing.
+
 - A revision conflict preserves the local draft and offers cloud reload or explicit keep-both results. Explain that keep-both may restore an item deleted on another device.
 - Keep both distinct card/mark edits, deduplicate identical IDs/content, and retain local position/settings. Never combine a different original or incompatible citation snapshot. Save against the freshly fetched revision; another concurrent change must return to conflict without losing the merged draft.
 

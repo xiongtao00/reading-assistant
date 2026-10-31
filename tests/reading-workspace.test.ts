@@ -223,6 +223,22 @@ describe('multiple open reading documents', () => {
     expect(await (fetcher.mock.calls[3][1]!.body as Blob).text()).toBe('The private original bytes.');
     expect(view.files[0].reading.document.storageKey).toBe('owned/original');
   });
+  it('does not upload an original after cloud deletion is detected during full-sync state save', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Private original after cloud deletion.'], 'local.txt')]);
+    const document = view.files[0].reading.document;
+    const fetcher = vi.fn(async (url: string) => url === '/api/reading/documents' ? Response.json({ document }) : new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.setSyncMode('full');
+    expect(view.files[0].reading.document.state.syncMode).toBe('local');
+    expect(view.files[0].reading.cloudUnavailable).toBe(true);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fetcher.mock.calls.some(([url]) => url.endsWith('/file') || url.startsWith('blob:'))).toBe(false);
+    const stored = JSON.parse(localStorage.getItem(`reading-device-document-v1:account-a:${document.id}`)!);
+    expect(stored.registered).toBe(false);
+    expect(stored.document.state.syncMode).toBe('local');
+  });
   it('does not re-enable cloud sync when an older registration finishes after stopping sync', async () => {
     workspace.dispose();
     workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });

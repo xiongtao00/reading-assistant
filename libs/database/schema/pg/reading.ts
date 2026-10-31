@@ -29,7 +29,7 @@ export const readingImportSnapshot = pgTable("reading_import_snapshot", {
 });
 export const readingSyncOperation = pgTable("reading_sync_operation", {
   id: text("id").primaryKey(), ownerId: text("owner_id").notNull(), documentId: text("document_id").notNull().references(() => readingDocument.id, { onDelete: "cascade" }),
-  revision: integer("revision").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  revision: integer("revision").notNull(), deletedIds: jsonb("deleted_ids").notNull().default([]), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, table => [index("reading_sync_operation_document_idx").on(table.ownerId, table.documentId)]);
 
 export const readingWebPage = pgTable("reading_web_page", {

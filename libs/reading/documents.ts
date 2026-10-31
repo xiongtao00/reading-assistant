@@ -107,7 +107,12 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
   const [row] = await db.update(readingDocument).set({ state: normalizedState, syncMode: normalizedState.syncMode || 'local', revision: revision + 1, updatedAt: new Date() })
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
   if (row) {
-    if (operationId) await db.insert(readingSyncOperation).values({ id: operationId, ownerId, documentId: id, revision: row.revision }).onConflictDoNothing();
+    if (operationId) {
+      const currentCardIds = new Set(normalizedState.cards.map(card => `card:${card.id}`));
+      const currentMarkIds = new Set((normalizedState.marks || []).map(mark => `mark:${mark.id}`));
+      const deletedIds = [...current.state.cards.map(card => `card:${card.id}`).filter(value => !currentCardIds.has(value)), ...(current.state.marks || []).map(mark => `mark:${mark.id}`).filter(value => !currentMarkIds.has(value))];
+      await db.insert(readingSyncOperation).values({ id: operationId, ownerId, documentId: id, revision: row.revision, deletedIds }).onConflictDoNothing();
+    }
     return { status: 'saved' as const, document: present(row) };
   }
   if (operationId) {

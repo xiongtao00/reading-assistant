@@ -6,3 +6,4 @@ CREATE TABLE IF NOT EXISTS "reading_sync_operation" (
   "created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 CREATE INDEX IF NOT EXISTS "reading_sync_operation_document_idx" ON "reading_sync_operation" ("owner_id", "document_id");
+ALTER TABLE "reading_sync_operation" ADD COLUMN IF NOT EXISTS "deleted_ids" jsonb NOT NULL DEFAULT '[]'::jsonb;

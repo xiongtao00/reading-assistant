@@ -6,3 +6,4 @@ CREATE TABLE IF NOT EXISTS "reading_sync_operation" (
   "created_at" integer NOT NULL
 );
 CREATE INDEX IF NOT EXISTS "reading_sync_operation_document_idx" ON "reading_sync_operation" ("owner_id", "document_id");
+ALTER TABLE "reading_sync_operation" ADD COLUMN "deleted_ids" text NOT NULL DEFAULT '[]';

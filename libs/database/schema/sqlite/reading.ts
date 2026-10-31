@@ -29,7 +29,7 @@ export const readingImportSnapshot = sqliteTable("reading_import_snapshot", {
 });
 export const readingSyncOperation = sqliteTable("reading_sync_operation", {
   id: text("id").primaryKey(), ownerId: text("owner_id").notNull(), documentId: text("document_id").notNull().references(() => readingDocument.id, { onDelete: "cascade" }),
-  revision: integer("revision").notNull(), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
+  revision: integer("revision").notNull(), deletedIds: text("deleted_ids", { mode: "json" }).notNull().$default(() => []), createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 }, table => [index("reading_sync_operation_document_idx").on(table.ownerId, table.documentId)]);
 
 export const readingWebPage = sqliteTable("reading_web_page", {

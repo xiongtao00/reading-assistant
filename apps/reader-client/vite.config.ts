@@ -27,7 +27,7 @@ export default defineConfig({
       // Only public bundled app resources enter this cache; never API or user data.
       writeFileSync(new URL('offline.js', dist), `const cacheName = 'reading-app-${version.digest('hex').slice(0, 16)}';
 const resources = ${JSON.stringify(paths)};
-self.addEventListener('install', event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(resources)).then(() => self.skipWaiting())));
+self.addEventListener('install', event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(resources))));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('reading-app-') && key !== cacheName).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);

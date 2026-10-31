@@ -3,6 +3,7 @@ import { registerSyncedReadingDocument } from '@libs/reading/documents';
 import { saveDeviceReadingSnapshot, validateDeviceReadingSnapshot } from '@libs/reading/imports';
 import { ensureReadingVersion } from '@libs/reading/versions.server';
 import { ReadingParseError } from '@libs/reading/content';
+import { readingStateSchema } from '@libs/reading/session';
 import { allowReadingWrite, readingJson, readingOwner, requireReadingAccount } from '@/components/reading/server-owner';
 
 export const runtime = 'nodejs';
@@ -10,6 +11,7 @@ const schema = z.object({
   id: z.string().regex(/^[0-9a-f]{64}$/), fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   title: z.string().min(1).max(1024), format: z.enum(['pdf', 'txt', 'markdown', 'epub', 'docx']),
   syncMode: z.enum(['progress', 'full']), snapshot: z.unknown().optional(),
+  identity: readingStateSchema.shape.identity,
 }).strict();
 const maxBytes = 12 * 1024 * 1024;
 

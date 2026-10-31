@@ -1587,3 +1587,13 @@ pending; these browser checks do not establish native readiness.
 - Cmd/Ctrl+O opens a file; Cmd/Ctrl+Shift+O opens URL input; +/-/0 zoom the reader. Input editing and composition keep their normal behavior. Native menu uses localized reader commands and system edit/window items.
 - Closing a local file clears the correct account/guest workspace namespace, and reloading does not resurrect its tab.
 - Verified: 358 unit tests; 5 standalone Chromium scenarios; Next/Nuxt/TanStack/reader typechecks and production builds; macOS Rust check/build and debug `.app` bundle. Native visual launch timed out; device interaction remains unverified.
+
+### External file version import and citation relocation
+
+- A signed-in reader can explicitly choose a replacement original as a new content version. Ordinary file import remains an independent-document action; matching names never overwrite content.
+- New and old versions retain their own original, immutable snapshot and reading results. Versions share a stable logical document ID, while each content version has its own ID and storage record.
+- Before copying results, show a relocation preview. Unique exact quotations can be selected for migration; repeated/deleted text and all PDF coordinates stay on the old version for review. Never attach an old reference directly to changed content.
+- A new version starts local-only even if the old version syncs. Metadata can sync only after explicit opt-in. Closing/reloading or switching accounts preserves version identity without exposing another account's results.
+
+- Cloud association must rebind verified local references to the adopted record, persist the adopted original/workspace pointer, queue merged results, and save later edits to the adopted ID. Storage failure retains the old original; responses after account disposal have no effect.
+- Verified on 2026-10-31: 369 unit tests across 59 files; 7 account Chromium scenarios (6 in the account suite plus the newly added focused association scenario), 5 standalone Chromium scenarios. Version preview inspected at desktop and 390px mobile width. PDF coordinates remain on the previous original; these are browser results, not native acceptance.

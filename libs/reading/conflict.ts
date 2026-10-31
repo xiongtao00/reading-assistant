@@ -7,6 +7,7 @@ export function combineReadingConflict(local: ReadingDocument, remote: ReadingDo
       (remote.import && local.import?.snapshotId !== remote.import.snapshotId) || !Number.isSafeInteger(remote.revision) || remote.revision < local.revision) throw new Error('incompatible_document');
   const localState = readingStateSchema.parse(local.state);
   const remoteState = readingStateSchema.parse(remote.state);
+  if (localState.identity && remoteState.identity && JSON.stringify(localState.identity) !== JSON.stringify(remoteState.identity)) throw new Error('incompatible_document');
   if ([...localState.cards, ...remoteState.cards].some(card => card.sourceReference && card.sourceReference.snapshotId !== local.import?.snapshotId)) throw new Error('incompatible_reference');
   function combine<T extends { id: string }>(ours: T[], theirs: T[]): T[] {
     const result = new Map(theirs.map(value => [value.id, value]));
@@ -22,6 +23,7 @@ export function combineReadingConflict(local: ReadingDocument, remote: ReadingDo
   }
   return readingStateSchema.parse({
     ...localState,
+    ...(remoteState.identity ? { identity: remoteState.identity } : {}),
     cards: combine(localState.cards, remoteState.cards),
     marks: combine(localState.marks || [], remoteState.marks || []),
   });

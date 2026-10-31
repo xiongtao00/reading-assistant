@@ -163,3 +163,97 @@ test('an explicit keep-both conflict choice preserves local and remote marks', a
   expect(saved?.revision).toBe(5);
   expect(saved?.state.marks.map(mark => mark.sourceText)).toEqual(['remote', 'Local']);
 });
+
+test('changed local content creates a version with reviewed citations and keeps the previous original', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/reading/')) requests.push(request.url()); });
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  const quotation = 'A quotation that survives the content update.';
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'original.txt', mimeType: 'text/plain', buffer: Buffer.from(quotation) });
+  await expect(page.getByTestId('reading-paragraph').first()).toBeVisible();
+  await page.getByTestId('reading-paragraph').first().evaluate(element => {
+    const range = document.createRange(); range.selectNodeContents(element.querySelector('p') || element);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('A question from the previous version');
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Reading settings' });
+  await settings.getByRole('combobox').selectOption('progress');
+  await settings.getByLabel('Import a new content version', { exact: true }).setInputFiles({ name: 'revised.txt', mimeType: 'text/plain', buffer: Buffer.from(`A new introductory paragraph.\n\n${quotation}`) });
+  const preview = page.getByRole('dialog', { name: 'Review quotation relocation', exact: true });
+  await expect(preview).toBeVisible();
+  await expect(preview.getByText('Unique exact match')).toBeVisible();
+  await expect(preview.getByRole('checkbox')).toBeChecked();
+  await page.screenshot({ path: '/tmp/reading-version-preview.png', fullPage: true });
+  expect((await preview.getByRole('checkbox').boundingBox())!.width).toBeLessThan(30);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: '/tmp/reading-version-preview-mobile.png', fullPage: true });
+  expect(await preview.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await preview.getByRole('button', { name: 'Create local version', exact: true }).click();
+  await expect(preview).not.toBeVisible();
+  await expect(page.getByRole('tab', { name: 'revised.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('A question from the previous version');
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  const records = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('reading-device-document-v1:')).map(key => JSON.parse(localStorage.getItem(key)!).document));
+  const old = records.find(record => record.title === 'original.txt'), revised = records.find(record => record.title === 'revised.txt');
+  expect(revised.state.identity.documentId).toBe(old.state.identity.documentId);
+  expect(revised.state.identity.contentVersionId).not.toBe(old.state.identity.contentVersionId);
+  expect(revised.state.identity.previousRecordId).toBe(old.id);
+  expect(revised.state.cards[0].sourceReference.snapshotId).not.toBe(old.state.cards[0].sourceReference.snapshotId);
+  expect(revised.state.cards[0].page).toBe(2);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'revised.txt', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('reading-paragraph')).toHaveCount(2);
+  await page.getByRole('tab', { name: 'original.txt', exact: true }).click();
+  await expect(page.getByTestId('reading-paragraph')).toHaveCount(1);
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('A question from the previous version');
+  expect(requests).toEqual([]);
+});
+
+test('confirmed cloud association saves merged results and restores the adopted original offline', async ({ page }) => {
+  await page.goto('/en');
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'associate.txt', mimeType: 'text/plain', buffer: Buffer.from('This original belongs to both devices.') });
+  await expect(page.getByTestId('reading-paragraph').first()).toBeVisible();
+  await page.getByTestId('reading-paragraph').first().evaluate(element => {
+    const range = document.createRange(); range.selectNodeContents(element.querySelector('p') || element);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('Local question before association');
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  const candidate = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('reading-device-document-v1:'))!;
+    const document = JSON.parse(localStorage.getItem(key)!).document;
+    return { ...document, id: 'c'.repeat(64), import: undefined, state: { cards: [], currentPage: 1, scale: 1.25, syncMode: 'progress' } };
+  });
+  let registrations = 0;
+  const saves: Array<{ revision: number; state: { cards: Array<{ question: string; sourceReference?: { snapshotId: string } }> } }> = [];
+  await page.route('**/api/reading/documents', route => ++registrations === 1
+    ? route.fulfill({ status: 409, json: { code: 'association_required', candidate } })
+    : route.fulfill({ json: { document: candidate } }));
+  await page.route(`**/api/reading/documents/${candidate.id}`, async route => {
+    const saved = route.request().postDataJSON(); saves.push(saved);
+    await route.fulfill({ json: { document: { ...candidate, state: saved.state, revision: saves.length } } });
+  });
+  await page.getByTestId('reading-save-state').getByRole('combobox').selectOption('progress');
+  await expect(page.getByRole('button', { name: 'Associate with this cloud document', exact: true })).toBeVisible();
+  expect(saves).toHaveLength(0);
+  await page.getByRole('button', { name: 'Associate with this cloud document', exact: true }).click();
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'saved');
+  expect(saves[0].state.cards[0].question).toBe('Local question before association');
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('Edit after association');
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).blur();
+  await expect.poll(() => saves.at(-1)?.state.cards[0].question).toBe('Edit after association');
+  const stored = await page.evaluate(id => JSON.parse(localStorage.getItem(`reading-device-document-v1:local-account-test:${id}`)!), candidate.id);
+  expect(stored.snapshot.documentId).toBe(candidate.id);
+  expect(stored.document.state.cards[0].sourceReference.snapshotId).toBe(stored.snapshot.snapshotId);
+  await page.route('**/api/reading/**', route => route.abort());
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'associate.txt', exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('Edit after association');
+});

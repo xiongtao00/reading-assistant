@@ -19,6 +19,11 @@ export const readingCardSchema = z.object({
   favorite: z.boolean(), closed: z.boolean(),
 });
 export const readingStateSchema = z.object({
+  identity: z.object({
+    documentId: z.string().regex(/^[0-9a-f]{64}$/),
+    contentVersionId: z.string().uuid(),
+    previousRecordId: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  }).strict().optional(),
   syncMode: z.enum(['local', 'progress', 'full']).optional(),
   marks: z.array(readingMarkSchema).max(readingConfig.maxMarks).optional(),
   cards: z.array(readingCardSchema).max(readingConfig.maxCards),

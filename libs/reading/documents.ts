@@ -12,7 +12,7 @@ export const documentId = (ownerId: string, fingerprint: string, format?: Readin
 const owned = (ownerId: string, id: string, includeDeleted = false) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id), ...(includeDeleted ? [] : [isNull(readingDocument.deletedAt)]));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
   const state = readingStateSchema.parse(row.state);
-  return { id: row.id, title: row.title, fingerprint: row.fingerprint, storageKey: row.storageKey, format: row.format as ReadingFormat, revision: row.revision, state };
+  return { id: row.id, title: row.title, fingerprint: row.fingerprint, storageKey: row.storageKey, format: row.format as ReadingFormat, revision: row.revision, ...(state.identity ? { contentVersionId: state.identity.contentVersionId } : {}), state };
 }
 export async function getReadingDocument(ownerId: string, id: string) {
   const [row] = await db.select().from(readingDocument).where(owned(ownerId, id)).limit(1);
@@ -24,12 +24,13 @@ export async function findReadingDocumentByFingerprint(ownerId: string, fingerpr
   const [row] = await db.select().from(readingDocument).where(and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.fingerprint, fingerprint), eq(readingDocument.format, format), isNull(readingDocument.deletedAt))).limit(1);
   return row ? getReadingDocument(ownerId, row.id) : null;
 }
-export async function registerSyncedReadingDocument(ownerId: string, input: { id: string; fingerprint: string; title: string; format: ReadingFormat; syncMode: 'progress' | 'full' }) {
+export async function registerSyncedReadingDocument(ownerId: string, input: { id: string; fingerprint: string; title: string; format: ReadingFormat; syncMode: 'progress' | 'full'; identity?: ReadingState['identity'] }) {
   const existing = await getReadingDocument(ownerId, input.id);
   if (existing) return existing.fingerprint === input.fingerprint && existing.format === input.format ? { status: 'ready' as const, document: existing } : { status: 'conflict' as const };
   const match = await findReadingDocumentByFingerprint(ownerId, input.fingerprint, input.format);
   if (match) return { status: 'association_required' as const, document: match };
-  await db.insert(readingDocument).values({ ...input, ownerId, state: { ...emptyReadingState(), syncMode: input.syncMode } }).onConflictDoNothing();
+  const { identity, ...metadata } = input;
+  await db.insert(readingDocument).values({ ...metadata, ownerId, state: readingStateSchema.parse({ ...emptyReadingState(), syncMode: input.syncMode, ...(identity ? { identity } : {}) }) }).onConflictDoNothing();
   const document = await getReadingDocument(ownerId, input.id);
   return document ? { status: 'ready' as const, document } : { status: 'conflict' as const };
 }
@@ -63,6 +64,12 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
   if (ownerId.startsWith('user:') && normalizedState.syncMode === 'local') {
     const document = await getReadingDocument(ownerId, id);
     return document ? { status: 'local' as const, document } : { status: 'missing' as const };
+  }
+  const current = await getReadingDocument(ownerId, id);
+  if (!current) return { status: 'missing' as const };
+  if (current.state.identity) {
+    if (normalizedState.identity && JSON.stringify(normalizedState.identity) !== JSON.stringify(current.state.identity)) return { status: 'conflict' as const };
+    normalizedState.identity = current.state.identity;
   }
   const references = state.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
   if (references.length) {

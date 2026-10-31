@@ -49,6 +49,18 @@ describe('owner-scoped reading documents', () => {
     expect((await saveReadingDocument('user:device', input.id, 0, state)).status).toBe('saved');
     expect(await getReadingImport('user:device', input.id)).toBeNull();
   });
+  it('preserves logical/content identity across synchronization and older-client saves', async () => {
+    const identity = { documentId: 'a'.repeat(64), contentVersionId: crypto.randomUUID(), previousRecordId: 'b'.repeat(64) };
+    const input = { id: 'f'.repeat(64), fingerprint, title: 'Updated file', format: 'txt' as const, syncMode: 'progress' as const, identity };
+    expect((await registerSyncedReadingDocument('user:versions', input)).status).toBe('ready');
+    expect((await ensureReadingVersion('user:versions', input.id, fingerprint))?.id).toBe(identity.contentVersionId);
+    expect((await getReadingDocument('user:versions', input.id))?.state.identity).toEqual(identity);
+    const saved = await saveReadingDocument('user:versions', input.id, 0, { ...emptyReadingState(), syncMode: 'progress' });
+    expect(saved.status).toBe('saved');
+    expect((await getReadingDocument('user:versions', input.id))?.state.identity).toEqual(identity);
+    const changed = await saveReadingDocument('user:versions', input.id, 1, { ...emptyReadingState(), syncMode: 'progress', identity: { ...identity, documentId: 'e'.repeat(64) } });
+    expect(changed.status).toBe('conflict');
+  });
   it('revokes cloud snapshot and image access while a document is in trash', async () => {
     const document = await openReadingDocument('user:deleted-assets', fingerprint, 'book.txt', 'txt');
     await saveReadingImport('user:deleted-assets', document.id, { kind: 'file', name: 'book.txt', format: 'txt', fingerprint, mediaType: 'text/plain', byteLength: 4 }, { title: 'book', blocks: [{ id: 'p1', text: 'book', page: 1 }] });

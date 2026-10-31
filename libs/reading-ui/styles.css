@@ -78,3 +78,10 @@
 .text-reader-document{position:relative}.text-reader-table th,.text-reader-table td{position:static}
 .pdf-card-marker[data-mode="ask"],.text-reader-markers button[data-mode="ask"]{--marker-open-bg:#f9e4a5;--marker-state-line:#bb973f}.pdf-card-marker[data-mode="quiz"],.text-reader-markers button[data-mode="quiz"]{--marker-open-bg:#c4ddfa;--marker-state-line:#6a98ca}.pdf-card-marker[data-mode]:not(.is-open),.text-reader-markers button[data-mode]:not(.is-open){background:transparent;border:1px dashed var(--marker-state-line);font-weight:400}.pdf-card-marker[data-mode].is-open,.text-reader-markers button[data-mode].is-open{background:var(--marker-open-bg);border:1px solid var(--marker-state-line);font-weight:700;box-shadow:inset 0 0 0 .5px var(--marker-state-line)}
 .reading-icon-action{display:inline-flex;align-items:center;justify-content:center;min-width:34px;min-height:34px;padding:8px}.reading-icon-action svg{flex-shrink:0}
+
+.reading-version-identity { overflow-wrap: anywhere; font-size: .75rem; opacity: .7; }
+.reading-version-item { display: flex; align-items: flex-start; gap: .65rem; margin: .75rem 0; }
+.reading-version-item input { flex: 0 0 auto; width: 1rem; height: 1rem; margin-top: .25rem; padding: 0; }
+.reading-version-item span { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reading-version-item small { display: block; opacity: .7; margin-top: .25rem; }
+.reading-web-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }

@@ -94,14 +94,18 @@ describe('multiple open reading documents', () => {
     workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
     await workspace.open([new File(['Association source.'], 'associate.txt')]);
     const localId = view.files[0].id;
-    const candidate = { ...view.files[0].reading.document, id: 'c'.repeat(64), state: { ...emptyReadingState(), syncMode: 'progress' as const } };
+    workspace.selection('Association source.', 1, 0);
+    const cardId = workspace.createAskCard()!;
+    workspace.updateCard(cardId, { question: 'Keep this local draft' });
+    await workspace.flushAll();
+    const candidate = { ...view.files[0].reading.document, import: undefined, id: 'c'.repeat(64), state: { ...emptyReadingState(), syncMode: 'progress' as const } };
     let registration = 0;
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/reading/documents' && init?.method === 'POST') {
         registration++;
         return registration === 1 ? Response.json({ code: 'association_required', candidate }, { status: 409 }) : Response.json({ document: candidate });
       }
-      if (init?.method === 'PUT') return Response.json({ document: { ...candidate, revision: 1 } });
+      if (init?.method === 'PUT') return Response.json({ document: { ...candidate, state: JSON.parse(init.body as string).state, revision: 1 } });
       return Response.json({ document: candidate });
     });
     vi.stubGlobal('fetch', fetcher);
@@ -113,6 +117,64 @@ describe('multiple open reading documents', () => {
     expect(view.files[0].reading.document.id).toBe(candidate.id);
     expect(view.files[0].reading.document.state.syncMode).toBe('progress');
     expect(fetcher.mock.calls.filter(call => call[0] === '/api/reading/documents' && call[1]?.method === 'POST')).toHaveLength(2);
+    await workspace.flushAll();
+    const adopted = view.files[0].reading.document;
+    expect(adopted.state.cards[0].question).toBe('Keep this local draft');
+    expect(adopted.state.cards[0].sourceReference?.snapshotId).toBe(adopted.import?.snapshotId);
+    expect(fetcher.mock.calls.some(call => call[0] === `/api/reading/documents/${candidate.id}` && call[1]?.method === 'PUT')).toBe(true);
+    expect(cache.pointer.ids).toEqual([...cache.records.keys()]);
+    workspace.updateCard(cardId, { question: 'Edit after adoption' });
+    await workspace.flushAll();
+    const stored = JSON.parse(localStorage.getItem(`reading-device-document-v1:account-a:${candidate.id}`)!);
+    expect(stored.document.state.cards[0].question).toBe('Edit after adoption');
+    expect(stored.snapshot.documentId).toBe(candidate.id);
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    vi.stubGlobal('fetch', vi.fn(() => { throw new Error('offline'); }));
+    await workspace.restore();
+    expect(view.files[0].id).toBe(candidate.id);
+    expect(view.files[0].reading.document.state.cards[0].question).toBe('Edit after adoption');
+  });
+  it('keeps the original workspace when an association cannot persist its original', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Association storage failure.'], 'associate.txt')]);
+    const localId = view.files[0].id;
+    const pointer = structuredClone(cache.pointer);
+    const candidate = { ...view.files[0].reading.document, import: undefined, id: 'c'.repeat(64), state: { ...emptyReadingState(), syncMode: 'progress' as const } };
+    let registrations = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => ++registrations === 1 ? Response.json({ code: 'association_required', candidate }, { status: 409 }) : Response.json({ document: candidate })));
+    await workspace.setSyncMode('progress', localId);
+    vi.mocked(cacheReadingFile).mockRejectedValueOnce(new Error('quota exceeded'));
+    await workspace.confirmAssociation(localId);
+    expect(view.files[0].id).toBe(localId);
+    expect(view.files[0].error).toBe('syncFailed');
+    expect(cache.pointer).toEqual(pointer);
+    expect([...cache.records.values()].map(file => file.documentId)).toEqual([localId]);
+  });
+  it('ignores an association registration that completes after account disposal', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Association lifecycle.'], 'associate.txt')]);
+    const localId = view.files[0].id;
+    const candidate = { ...view.files[0].reading.document, import: undefined, id: 'c'.repeat(64), state: { ...emptyReadingState(), syncMode: 'progress' as const } };
+    let resolve!: (response: Response) => void;
+    let started!: () => void;
+    const requested = new Promise<void>(done => { started = done; });
+    let registrations = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (++registrations === 1) return Response.json({ code: 'association_required', candidate }, { status: 409 });
+      started();
+      return new Promise<Response>(done => { resolve = done; });
+    }));
+    await workspace.setSyncMode('progress', localId);
+    const adopting = workspace.confirmAssociation(localId);
+    await requested;
+    workspace.dispose();
+    resolve(Response.json({ document: candidate }));
+    await adopting;
+    expect(localStorage.getItem(`reading-device-document-v1:account-a:${candidate.id}`)).toBeNull();
+    expect([...cache.records.values()].map(file => file.documentId)).toEqual([localId]);
   });
   it('applies the saved default only to newly imported files and preserves existing overrides', async () => {
     workspace.dispose();
@@ -562,4 +624,57 @@ it('cancels a pending manual answer before loading the remote state', async () =
   await workspace.reloadRemote(); expect(view.files[0].answeringId).toBeUndefined();
   finish(Response.json({ answer: 'Stale answer' })); await answering;
   expect(view.files[0].reading.document.state.cards[0].referenceAnswer).toBe('');
+});
+
+it('creates a separate local version and retains the previous original, identity and marks', async () => {
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  const request = vi.fn(); vi.stubGlobal('fetch', request);
+  await workspace.open([new File(['An exact quote.'], 'version-old.txt')]);
+  const previous = view.files[0];
+  workspace.selection('An exact quote.', 1, 0); workspace.toggleMark();
+  await workspace.flushAll();
+  const oldState = structuredClone(view.files[0].reading.document.state);
+  workspace.setDefaultSyncMode('full');
+  await workspace.prepareFileVersion(new File(['Introduction.\n\nAn exact quote.'], 'version-new.txt'));
+  expect(view.files).toHaveLength(1);
+  expect(view.files[0].versionUpdate?.items[0].status).toBe('matched');
+  const item = view.files[0].versionUpdate!.items[0];
+  await workspace.confirmFileVersion([`${item.kind}:${item.id}`]);
+  expect(view.files).toHaveLength(2);
+  const next = view.files.find(file => file.id !== previous.id)!;
+  expect(next.reading.document.state.syncMode).toBe('local');
+  expect(next.reading.document.state.identity?.documentId).toBe(oldState.identity?.documentId);
+  expect(next.reading.document.state.identity?.contentVersionId).not.toBe(oldState.identity?.contentVersionId);
+  expect(next.reading.document.state.marks?.[0].page).toBe(2);
+  expect(view.files.find(file => file.id === previous.id)!.reading.document.state).toEqual(oldState);
+  expect(cache.records.size).toBe(2);
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('leaves the source and preview intact when storing the replacement original fails', async () => {
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  await workspace.open([new File(['Old original.'], 'old.txt')]);
+  await workspace.prepareFileVersion(new File(['New original.'], 'new.txt'));
+  vi.mocked(cacheReadingFile).mockRejectedValueOnce(new Error('quota'));
+  await expect(workspace.confirmFileVersion([])).rejects.toThrow('quota');
+  expect(view.files).toHaveLength(1);
+  expect(view.files[0].versionUpdate?.name).toBe('new.txt');
+  expect(view.files[0].name).toBe('old.txt');
+  workspace.cancelFileVersion();
+  expect(view.files[0].versionUpdate).toBeUndefined();
+});
+
+it('rejects unchanged bytes, wrong formats and guest version creation', async () => {
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  await workspace.open([new File(['Old original.'], 'old.txt')]);
+  await expect(workspace.prepareFileVersion(new File(['Old original.'], 'renamed.txt'))).rejects.toThrow('invalid_version_target');
+  await expect(workspace.prepareFileVersion(new File(['New original.'], 'new.md'))).rejects.toThrow('invalid_version_target');
+  expect(view.files).toHaveLength(1); expect(view.busy).toBe(false);
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { localGuest: true });
+  await workspace.open([new File(['Old original.'], 'old.txt')]);
+  await expect(workspace.prepareFileVersion(new File(['Changed.'], 'changed.txt'))).rejects.toThrow('version_unavailable');
 });

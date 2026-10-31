@@ -1553,3 +1553,10 @@ pending; these browser checks do not establish native readiness.
 - When an account device enables result sync for bytes whose SHA-256 matches an existing cloud document, registration returns the candidate without changing local data.
 - The reader displays the candidate and requires an explicit user confirmation. Confirmation adopts the cloud logical document ID, re-caches the local original under that ID, and merges cards/marks; differing same-ID objects receive new local IDs so neither result is discarded.
 - Verified at the workspace unit level; native and multi-browser account E2E still require the configured auth/database environment.
+
+
+### Native platform adapter acceptance (2026-10-31)
+
+- Standalone reader exposes a host platform adapter. Capacitor uses the native file picker for supported reading formats, the Share plugin for outgoing files, and Browser for HTTPS/allowlisted `readingassistant://` login callbacks.
+- The adapter intentionally has no credential persistence implementation; bearer tokens require a Keychain/Secure Enclave bridge before account login is enabled in the native shell.
+- `cap sync ios` includes the file picker plugin and the generated Swift Package manifest. Device execution remains unverified without full Xcode.

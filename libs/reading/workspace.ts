@@ -163,7 +163,7 @@ export class ReadingWorkspace {
   private setWeb(file: ManagedFile, snapshot: ReadingImportSnapshot, versions: ReadingWebVersion[], unchanged?: boolean) {
     if (snapshot.source.kind === 'web') file.view.web = { sourceUrl: snapshot.source.url, finalUrl: snapshot.source.finalUrl, fetchedAt: snapshot.source.fetchedAt, versions, unchanged };
   }
-  async openWeb(url: string, refetchId?: string) {
+  async openWeb(url: string, refetchId?: string, preserveHistory = false) {
     if (this.busy || this.disposed) return;
     const token = ++this.operation; this.refreshingId = null;
     const selection = this.selectionVersion, activeAtStart = this.activeId;
@@ -182,7 +182,7 @@ export class ReadingWorkspace {
         if (!this.current(token)) return;
         if (previous?.session.dirty) { this.loadError(pendingId, 'closeFailed'); return; }
       }
-      const response = await fetch('/api/reading/web', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(refetchId ? { documentId: refetchId } : { url }), signal: AbortSignal.any([this.loadController!.signal, AbortSignal.timeout(55000)]) });
+      const response = await fetch('/api/reading/web', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(refetchId ? { documentId: refetchId, preserveHistory } : { url, preserveHistory }), signal: AbortSignal.any([this.loadController!.signal, AbortSignal.timeout(55000)]) });
       const data = await response.json();
       if (!this.current(token)) return;
       if (!response.ok) {

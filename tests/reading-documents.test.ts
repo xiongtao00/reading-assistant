@@ -157,6 +157,15 @@ describe('owner-scoped reading documents', () => {
 import { createReadingImportSnapshot, getReadingImport, saveReadingImport, saveDeviceReadingSnapshot } from '../libs/reading/imports';
 import { referenceFor } from '../libs/reading/import-model';
 describe('immutable reading imports', () => {
+  it('keeps URL-only imports transient unless history is explicitly requested', async () => {
+    const { importWebPage } = await import('../libs/reading/web-service.server');
+    const fetcher = vi.fn(async (url: string) => ({ url, bytes: new TextEncoder().encode(readingWebHtml()), contentType: 'text/html' }));
+    const result = await importWebPage('user:url-only', { url: 'https://articles.test/url-only', preserveHistory: false }, fetcher);
+    expect(result.snapshot.content.blocks.length).toBeGreaterThan(0);
+    expect(result.snapshot.resources).toEqual([]);
+    expect(await getReadingImport('user:url-only', result.document.id)).toBeNull();
+    expect(await db.select().from(readingWebPage)).toHaveLength(1);
+  });
   it('persists an explicitly full-synced device snapshot without changing its citation identity', async () => {
     const id = 'd'.repeat(64);
     await registerSyncedReadingDocument('user:full-device', { id, fingerprint, title: 'local.txt', format: 'txt', syncMode: 'full' });

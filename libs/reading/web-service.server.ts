@@ -55,17 +55,25 @@ function imageAsset(response: PublicResponse): ReadingAsset | null {
   return type ? { bytes, type } : null;
 }
 const inFlight = new Set<string>();
-export async function importWebPage(ownerId: string, input: { url?: string; documentId?: string }, fetcher = fetchPublicUrl, externalSignal?: AbortSignal) {
+export async function importWebPage(ownerId: string, input: { url?: string; documentId?: string; preserveHistory?: boolean }, fetcher = fetchPublicUrl, externalSignal?: AbortSignal) {
   if (inFlight.has(ownerId) || inFlight.size >= 4) throw new ReadingWebError('web_busy');
   inFlight.add(ownerId);
   try {
     externalSignal?.throwIfAborted();
     let previous: ReadingImportSnapshot | null = null;
+    let storedUrl: string | undefined;
     if (input.documentId) {
       previous = await getReadingImport(ownerId, input.documentId);
-      if (!previous || previous.source.kind !== 'web') throw new ReadingWebError('not_found');
+      if (previous && previous.source.kind !== 'web') throw new ReadingWebError('not_found');
+      if (!previous) {
+        const [page] = await db.select({ url: readingWebPage.url }).from(readingWebPage)
+          .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
+          .where(and(eq(readingWebPage.documentId, input.documentId), eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt))).limit(1);
+        if (!page) throw new ReadingWebError('not_found');
+        storedUrl = page.url;
+      }
     }
-    const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : completeWebUrl(input.url || ''));
+    const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : storedUrl || completeWebUrl(input.url || ''));
     if (!previous) {
       // A URL opens the live source. Stored content is used only for version comparison
       // and missing-image recovery; historical versions have a separate GET entry point.
@@ -108,12 +116,17 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
     const fingerprint = hash(JSON.stringify({ url, finalUrl: response.url, title: content.title, blocks: content.blocks, resources }));
     externalSignal?.throwIfAborted();
     const document = await openReadingDocument(ownerId, fingerprint, content.title, 'web');
-    const snapshot = await saveReadingImport(ownerId, document.id, { kind: 'web', url, finalUrl: response.url, fetchedAt: new Date().toISOString(), fingerprint, ...(previous ? { previousDocumentId: previous.documentId } : {}) }, content);
+    const source = { kind: 'web' as const, url, finalUrl: response.url, fetchedAt: new Date().toISOString(), fingerprint, ...(previous ? { previousDocumentId: previous.documentId } : {}) };
+    // URL sync keeps the fetched body transient by default. A user opt-in stores
+    // the immutable structured snapshot and image resources for historical use.
+    const snapshot = input.preserveHistory !== false
+      ? await saveReadingImport(ownerId, document.id, source, content)
+      : { documentId: document.id, snapshotId: fingerprint, modelVersion: 1 as const, parser: { id: 'reading-web', version: '1' }, createdAt: new Date().toISOString(), source, content: { title: content.title, blocks: content.blocks, ...(content.imageSources ? { imageSources: content.imageSources } : {}) }, resources: [] } as ReadingImportSnapshot;
     for (const resource of snapshot.resources) {
       const asset = assets[resource.path];
       if (asset && hash(asset.bytes) === resource.fingerprint) await db.insert(readingWebImage).values({ id: `${document.id}:${resource.path}`, documentId: document.id, path: resource.path, mediaType: asset.type, data: Buffer.from(asset.bytes).toString('base64') }).onConflictDoNothing({ target: readingWebImage.id });
     }
-    await db.insert(readingWebPage).values({ documentId: document.id, url, fetchedAt: snapshot.source.kind === 'web' ? snapshot.source.fetchedAt : snapshot.createdAt, checkedAt: new Date().toISOString() }).onConflictDoUpdate({ target: readingWebPage.documentId, set: { checkedAt: new Date().toISOString() } });
+    await db.insert(readingWebPage).values({ documentId: document.id, url, fetchedAt: source.fetchedAt, checkedAt: new Date().toISOString() }).onConflictDoUpdate({ target: readingWebPage.documentId, set: { checkedAt: new Date().toISOString() } });
     return { document: (await getReadingDocument(ownerId, document.id))!, snapshot, versions: await listWebVersions(ownerId, document.id), unchanged: previous?.documentId === document.id };
   } finally { inFlight.delete(ownerId); }
 }

@@ -29,6 +29,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const [settingsError, setSettingsError] = useState(false);
   const [backupStatus, setBackupStatus] = useState<'backupExported' | 'backupRestored' | 'backupFailed' | null>(null);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
+  const [preserveWebHistory, setPreserveWebHistory] = useState(false);
   const webOptionsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (webOptionsId && !webOptionsDialog.current?.open) webOptionsDialog.current?.showModal(); }, [webOptionsId]);
   async function openWeb(url: string, documentId?: string) {
@@ -39,7 +40,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
       const existing = workspace.files.filter(item => item.web && (item.web.sourceUrl === url || item.web.finalUrl === url)).sort((a, b) => b.web!.fetchedAt.localeCompare(a.web!.fetchedAt))[0];
       if (existing) { controller.select(existing.id); return; }
     }
-    await controller.openWeb(url, documentId);
+    await controller.openWeb(url, documentId, preserveWebHistory);
   }
   const webDialog = useRef<HTMLDialogElement>(null);
   function openWebDialog() { setWebUrl(''); webDialog.current?.showModal(); }
@@ -184,6 +185,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
       <a href={optionsFile.web.finalUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{text.webOriginal}</a>
       <span title={optionsFile.web.sourceUrl}>{optionsFile.web.sourceUrl}</span>
       <time dateTime={optionsFile.web.fetchedAt}>{text.webSnapshotTime.replace('{time}', new Date(optionsFile.web.fetchedAt).toLocaleString())}</time>
+      <label><input type="checkbox" checked={preserveWebHistory} onChange={event => setPreserveWebHistory(event.target.checked)} /> {text.webHistoryOptIn}</label>
       <button type="button" disabled={loading} onClick={() => { webOptionsDialog.current?.close(); void openWeb(optionsFile.web!.sourceUrl, optionsFile.id); }}>{text.refetchWeb}</button>
       <label>{text.webVersions}<select data-testid="reading-web-versions" disabled={loading} value={optionsFile.id} onChange={event => { webOptionsDialog.current?.close(); void manager.current?.openWebVersion(event.target.value); }}>
         {optionsFile.web.versions.map((version, index, versions) => <option key={version.id} value={version.id}>{text.webVersion.replace('{number}', String(versions.length - index))} · {new Date(version.fetchedAt).toLocaleString()}</option>)}

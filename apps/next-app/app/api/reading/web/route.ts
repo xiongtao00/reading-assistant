@@ -4,7 +4,7 @@ import { fetchPublicUrl, ReadingWebError } from '@libs/reading/web-network.serve
 import { ReadingParseError } from '@libs/reading/content';
 import { allowReadingWrite, readingJson, readingOwner } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
-const schema = z.object({ url: z.string().max(4096).optional(), documentId: z.string().regex(/^[0-9a-f]{64}$/).optional() }).refine(value => !!value.url || !!value.documentId);
+const schema = z.object({ url: z.string().max(4096).optional(), documentId: z.string().regex(/^[0-9a-f]{64}$/).optional(), preserveHistory: z.boolean().optional() }).refine(value => !!value.url || !!value.documentId);
 export async function POST(request: Request) {
   if (!allowReadingWrite(request)) return readingJson({ code: 'forbidden' }, 403);
   try {
@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     for (;;) { const part = await reader.read(); if (part.done) break; size += part.value.byteLength; if (size > 8192) { await reader.cancel(); return readingJson({ code: 'invalid_request' }, 400); } chunks.push(part.value); }
     const raw = Buffer.concat(chunks).toString('utf8');
     const parsed = schema.safeParse(JSON.parse(raw)); if (!parsed.success) return readingJson({ code: 'invalid_request' }, 400);
-    const owner = await readingOwner(request), result = await importWebPage(owner.id, parsed.data, fetchPublicUrl, request.signal);
+    const owner = await readingOwner(request), result = await importWebPage(owner.id, { ...parsed.data, preserveHistory: parsed.data.preserveHistory === true }, fetchPublicUrl, request.signal);
     return readingJson({ ...result, scope: owner.scope });
   } catch (error) {
     if (request.signal.aborted) return readingJson({ code: 'cancelled' }, 499);

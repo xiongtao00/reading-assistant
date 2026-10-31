@@ -9,10 +9,10 @@ import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
+export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'loginRequired' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
-  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' }; cacheWarning: boolean; restored: boolean;
+  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'loginRequired' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' | 'loginRequired' }; cacheWarning: boolean; restored: boolean;
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
@@ -347,7 +347,7 @@ export class ReadingWorkspace {
       if (file.session.dirty) { file.view.answerError = { cardId: id, code: 'saveBeforeAnswer' }; return; }
       const response = await fetch('/api/reading/answer', { method: 'POST', signal: file.answerController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ documentId: file.view.id, cardId: id }) });
       const data = await response.json(); if (!valid()) return;
-      if (!response.ok || typeof data.answer !== 'string' || !data.answer.trim()) { file.view.answerError = { cardId: id, code: data.code === 'ai_unavailable' ? 'aiUnavailable' : 'answerFailed' }; return; }
+      if (!response.ok || typeof data.answer !== 'string' || !data.answer.trim()) { file.view.answerError = { cardId: id, code: data.code === 'login_required' ? 'loginRequired' : data.code === 'ai_unavailable' ? 'aiUnavailable' : 'answerFailed' }; return; }
       const state = file.session.document.state;
       file.session.update({ ...state, cards: state.cards.map(card => card.id === id ? { ...card, referenceAnswer: data.answer, submitted: true, favorite: true } : card) }, true);
     } catch { if (valid()) file.view.answerError = { cardId: id, code: 'answerFailed' }; }
@@ -364,7 +364,8 @@ export class ReadingWorkspace {
     try {
       const response = await fetch('/api/reading/questions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: sourceText, count: 3, difficulty: 'deep' }) });
       const data = await response.json();
-      if (!response.ok || !Array.isArray(data.questions) || !data.questions.length) throw new Error('Generation failed');
+      if (!response.ok) { if (data.code === 'login_required') { if (valid()) file.view.error = 'loginRequired'; return; } throw new Error('Generation failed'); }
+      if (!Array.isArray(data.questions) || !data.questions.length) throw new Error('Generation failed');
       if (!valid()) return;
       const cards: ReadingCard[] = data.questions.map((item: { question: string; referenceAnswer: string }, offset: number) => ({
         id: crypto.randomUUID(), createdAt: new Date().toISOString(), question: item.question, referenceAnswer: item.referenceAnswer || noReference,

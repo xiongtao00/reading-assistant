@@ -99,6 +99,7 @@ export const en: Locale = {
     "cacheUnavailable": "Local draft backup is unavailable. Keep this tab open until saving finishes.",
     "openFailed": "Could not open the file. Your current record is unchanged. Please retry.",
     "generateFailed": "Could not generate questions. Please retry.",
+    "loginRequired": "Sign in before asking questions, saving cards, or recording reading progress.",
     "guest": "Visitor records are kept for this browser. Clearing cookies loses access.",
     "account": "Records are saved to your account.",
     "restored": "Previous reading record restored",

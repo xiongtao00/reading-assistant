@@ -192,8 +192,8 @@ export default function Home() {
         {file?.error && <p role="alert">{text[file.error]}</p>}
 
 
-        {reading && <div className="reading-save-state" hidden={reading.status !== 'error' && reading.status !== 'conflict' && reading.localBackupAvailable} data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
-          {(reading.status === 'error' || reading.status === 'conflict') && <p role="alert">{text[reading.status]}</p>}
+        {reading && <div className="reading-save-state" hidden={reading.status !== 'error' && reading.status !== 'conflict' && reading.status !== 'loginRequired' && reading.localBackupAvailable} data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
+          {(reading.status === 'error' || reading.status === 'conflict' || reading.status === 'loginRequired') && <p role="alert">{text[reading.status]}</p>}
           {reading.status === 'error' && <button onClick={() => void manager.current?.retrySave()}>{text.retry}</button>}
           {reading.status === 'conflict' && <button onClick={() => void manager.current?.reloadRemote()}>{text.reload}</button>}
           {!reading.localBackupAvailable && <p role="alert">{text.cacheUnavailable}</p>}

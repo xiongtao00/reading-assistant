@@ -99,6 +99,7 @@ export const zhCN: Locale = {
     "cacheUnavailable": "本地草稿备份不可用，请在保存完成前保持页面打开。",
     "openFailed": "文件打开失败，当前阅读记录未改变，请重试。",
     "generateFailed": "问题生成失败，请重试。",
+    "loginRequired": "请先登录，再提问、保存卡片或记录阅读进度。",
     "guest": "访客记录保留在当前浏览器，清除 Cookie 后将无法恢复。",
     "account": "阅读记录保存在当前账号下。",
     "restored": "已恢复上次阅读记录",

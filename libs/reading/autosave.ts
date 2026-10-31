@@ -1,7 +1,7 @@
 import { readingConfig } from '../../config/reading';
 import { readingStateSchema, type ReadingDocument, type ReadingState } from './session';
 
-export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error' | 'conflict';
+export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
 export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean };
 type Draft = { writer?: string; baseRevision: number; state: ReadingState };
 const key = (id: string) => `reading-draft-v1:${id}`;
@@ -87,7 +87,7 @@ export class ReadingAutosave {
         });
         if (!response.ok) {
           this.pending = true;
-          this.status = response.status === 409 ? 'conflict' : 'error';
+          this.status = response.status === 401 ? 'loginRequired' : response.status === 409 ? 'conflict' : 'error';
           return;
         }
         const data = await response.json() as { document: ReadingDocument };

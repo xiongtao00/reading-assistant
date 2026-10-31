@@ -22,6 +22,13 @@ configured backend and the native authentication adapter; those integrations
 remain outstanding. Do not substitute a fabricated account or persist bearer
 tokens in browser storage to bypass this requirement.
 
+Set `VITE_READING_API_ORIGIN=https://your-backend.example` at build time to route
+bundled `/api/reading/*` requests to the backend. Only a bare HTTPS origin is
+accepted. Requests omit browser cookies and never send the native bearer to
+other origins or non-reading endpoints. Public assets and local blob URLs
+remain local. The backend must explicitly allow the native origin through its
+CORS policy; this setting alone does not establish native network connectivity.
+
 Verified in Chromium: TXT/PDF import and reload, cold reload while offline,
 local original recovery, and no API requests. This does not verify WKWebView,
 macOS native behavior, PDF touch selection, system sharing or IME composition.

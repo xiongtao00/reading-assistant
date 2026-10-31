@@ -8,7 +8,7 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import { setReadingPlatform } from '@libs/reading/platform';
 import { createCapacitorPlatform } from './capacitor-platform';
-import { createReadingAuthFetch } from '@libs/reading/auth-request';
+import { createReadingAuthFetch, createReadingRemoteFetch } from '@libs/reading/auth-request';
 
 const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
 if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
@@ -21,7 +21,10 @@ void createCapacitorPlatform().then(async platform => {
   let credential: string | null = null;
   let callbackReceived = false;
   platform.onAuthCallback?.(value => { callbackReceived = true; credential = value; });
-  window.fetch = createReadingAuthFetch(window.fetch.bind(window), location.href, () => credential);
+  const apiOrigin = import.meta.env.VITE_READING_API_ORIGIN;
+  window.fetch = apiOrigin
+    ? createReadingRemoteFetch(window.fetch.bind(window), location.href, apiOrigin, () => credential)
+    : createReadingAuthFetch(window.fetch.bind(window), location.href, () => credential);
   try {
     const stored = await platform.loadCredential?.('mobile-reading-credential');
     if (!callbackReceived) credential = stored || null;

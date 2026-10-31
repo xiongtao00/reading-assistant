@@ -4,6 +4,7 @@ import { createMobileCredential } from '@libs/auth/mobile-token';
 import { resolveMobileSession } from '@libs/auth/mobile-session';
 import { db, session } from '@libs/database';
 import { eq } from 'drizzle-orm';
+import { createNativeReadingSession } from '@libs/auth/native-session-store';
 
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -18,11 +19,15 @@ export async function POST(request: Request) {
   if (!input || typeof input.code !== 'string' || typeof input.verifier !== 'string') return Response.json({ code: 'invalid_request' }, { status: 400, headers });
   const record = await consumeMobileCode(mobileCodeStore, input.code, input.verifier);
   if (!record) return Response.json({ code: 'invalid_code' }, { status: 401, headers });
-  const credential = createMobileCredential(record.userId, record.sessionId);
-  const account = await resolveMobileSession(credential, async id => {
+  const browserCredential = createMobileCredential(record.userId, record.sessionId);
+  let browserExpiresAt: Date | undefined;
+  const account = await resolveMobileSession(browserCredential, async id => {
     const rows = await db.select({ userId: session.userId, expiresAt: session.expiresAt }).from(session).where(eq(session.id, id)).limit(1);
+    browserExpiresAt = rows[0]?.expiresAt;
     return rows[0] || null;
   });
-  if (!account) return Response.json({ code: 'login_required' }, { status: 401, headers });
+  if (!account || !browserExpiresAt) return Response.json({ code: 'login_required' }, { status: 401, headers });
+  const nativeSessionId = await createNativeReadingSession(account.userId, browserExpiresAt);
+  const credential = createMobileCredential(account.userId, nativeSessionId);
   return Response.json({ credential, accountId: account.userId, expiresAt: account.expiresAt }, { headers });
 }

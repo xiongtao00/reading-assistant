@@ -110,6 +110,9 @@ function ReaderApplication() {
   }
   async function logout() {
     generation.current++;
+    // Start the request while the credential is still attached; local logout
+    // must proceed even if the device cannot reach the revocation endpoint.
+    const revoke = window.fetch('/api/reading/account/logout', { method: 'POST', signal: AbortSignal.timeout(15000) }).catch(() => {});
     credential.current = null;
     setAccountId(undefined);
     setSessionPending(false);
@@ -118,6 +121,7 @@ function ReaderApplication() {
       await native?.removeCredential?.('mobile-reading-identity');
     }
     catch { setAuthError(true); }
+    void revoke;
   }
   return <>
     {native && apiOrigin && <div className="native-account-bar">

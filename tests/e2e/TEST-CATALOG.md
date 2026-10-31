@@ -1475,6 +1475,11 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
 # Reading Assistant platform acceptance scenarios
 
+Web cloud library verification (2026-10-31): `reading-cloud.spec.ts` passed
+2 Chromium scenarios on Next.js: metadata-only library / missing-original
+boundary, and the guest login requirement. Native-device verification remains
+pending; these browser checks do not establish native readiness.
+
 ## Reader permissions and synchronization
 
 - A guest can open a local file or URL, browse its directory, and change zoom.

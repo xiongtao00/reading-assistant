@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Check, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Square, Sparkles, X } from "lucide-react";
+import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Square, Sparkles, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
 import { useTranslation } from "@/hooks/use-translation";
@@ -16,11 +16,13 @@ const ReadingMarkdown = dynamic(() => import("@/components/reading/reading-markd
 const ManualQuestionCard = dynamic(() => import("@/components/reading/manual-question-card").then(module => module.ManualQuestionCard));
 
 const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then(module => module.TextViewer));
+const CloudLibrary = dynamic(() => import('@/components/reading/cloud-library').then(module => module.CloudLibrary));
 
 export default function Home() {
   const { t } = useTranslation(); const text = t.readingRecord;
   const manager = useRef<ReadingWorkspace | null>(null);
   const [webUrl, setWebUrl] = useState('');
+  const [cloudLibraryOpen, setCloudLibraryOpen] = useState(false);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
   const webOptionsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (webOptionsId && !webOptionsDialog.current?.open) webOptionsDialog.current?.showModal(); }, [webOptionsId]);
@@ -115,8 +117,10 @@ export default function Home() {
     }}/>}
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
+      <button type="button" className="upload-button reading-icon-action" aria-label={text.cloudLibrary} title={text.cloudLibrary} disabled={loading} onClick={() => setCloudLibraryOpen(true)}><Cloud size={16}/></button>
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
+    {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
     <dialog className="reading-web-dialog" ref={webDialog} aria-labelledby="reading-web-dialog-title">
       <form onSubmit={event => { event.preventDefault();
         const input = event.currentTarget.querySelector('input')!;

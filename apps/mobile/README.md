@@ -19,6 +19,12 @@ The project registers the `readingassistant://` callback scheme and forwards
 both URL opens and universal-link activities to Capacitor's app delegate. The
 server's mobile login flow must use an allowlisted callback such as
 `readingassistant://auth/callback`; arbitrary callback URLs must be rejected.
+The shared reader listens for the host `appUrlOpen` event, validates the
+callback host/path and a pending OAuth `state`, then hands the short-lived
+credential to the Keychain-backed adapter. The native host must dispatch that
+event after receiving the URL (the Capacitor App plugin or an equivalent
+bridge is required); it must never put the credential in a URL other than the
+registered callback or in browser storage.
 
 The native project is generated and `cap sync ios` passes locally. Full Xcode
 is absent on the current development machine, so simulator/device builds have

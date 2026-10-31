@@ -1,7 +1,7 @@
 import { readingConfig } from '../../config/reading';
 import { readingStateSchema, type ReadingDocument, type ReadingState } from './session';
 
-export type SaveStatus = 'saved' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
+export type SaveStatus = 'saved' | 'local' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
 export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean };
 type Draft = { writer?: string; baseRevision: number; state: ReadingState };
 const key = (id: string) => `reading-draft-v1:${id}`;
@@ -90,12 +90,14 @@ export class ReadingAutosave {
           this.status = response.status === 401 ? 'loginRequired' : response.status === 409 ? 'conflict' : 'error';
           return;
         }
-        const data = await response.json() as { document: ReadingDocument };
+        const data = await response.json() as { document: ReadingDocument; persisted?: boolean };
         this.document = { ...this.document, revision: data.document.revision };
         if (this.pending) { this.backup(); this.status = 'pending'; }
         else {
-          this.status = 'saved';
-          try { this.removeBackup(); } catch { this.localBackupAvailable = false; }
+          this.status = data.persisted === false ? 'local' : 'saved';
+          if (data.persisted !== false) {
+            try { this.removeBackup(); } catch { this.localBackupAvailable = false; }
+          }
         }
       } catch { this.pending = true; this.status = 'error'; }
       finally { this.inFlight = undefined; this.emit(); }

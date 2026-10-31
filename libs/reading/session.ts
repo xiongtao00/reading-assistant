@@ -37,4 +37,4 @@ export type ReadingDocument = {
   id: string; title: string; fingerprint: string; format: ReadingFormat;
   revision: number; import?: ReadingImportSummary; state: ReadingState;
 };
-export const emptyReadingState = (): ReadingState => ({ syncMode: readingConfig.defaultSyncMode as ReadingSyncMode, cards: [], currentPage: 1, scale: 1.25 });
+export const emptyReadingState = (): ReadingState => ({ cards: [], currentPage: 1, scale: 1.25 });

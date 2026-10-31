@@ -1,4 +1,4 @@
-import type { ReadingFormat } from '../../config/reading';
+import { readingConfig, type ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
 import { and, eq, isNull, lte } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot } from '@libs/database';
@@ -37,7 +37,7 @@ export async function openReadingDocument(ownerId: string, fingerprint: string, 
   const id = documentId(ownerId, fingerprint, format);
   const existing = await getReadingDocument(ownerId, id);
   if (existing) return existing;
-  const state = emptyReadingState();
+  const state = { ...emptyReadingState(), syncMode: readingConfig.defaultSyncMode as 'local' | 'progress' | 'full' };
   // A filename alone cannot prove file identity. Legacy records require explicit
   // local import so different documents with the same name never inherit cards.
   readingStateSchema.parse(state);
@@ -46,13 +46,17 @@ export async function openReadingDocument(ownerId: string, fingerprint: string, 
   return (await getReadingDocument(ownerId, id))!;
 }
 export async function saveReadingDocument(ownerId: string, id: string, revision: number, state: ReadingState) {
+  const normalizedState = readingStateSchema.parse(state);
+  if (ownerId.startsWith('user:') && normalizedState.syncMode === 'local') {
+    const document = await getReadingDocument(ownerId, id);
+    return document ? { status: 'local' as const, document } : { status: 'missing' as const };
+  }
   const references = state.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
   if (references.length) {
     const snapshot = await getReadingImport(ownerId, id);
     if (!snapshot) return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };
     if (references.some(reference => !resolvesReference(snapshot, reference))) return { status: 'invalid_reference' as const };
   }
-  const normalizedState = readingStateSchema.parse(state);
   const [row] = await db.update(readingDocument).set({ state: normalizedState, syncMode: normalizedState.syncMode || 'local', revision: revision + 1, updatedAt: new Date() })
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
   if (row) return { status: 'saved' as const, document: present(row) };

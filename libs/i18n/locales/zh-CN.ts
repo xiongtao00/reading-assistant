@@ -106,6 +106,7 @@ export const zhCN: Locale = {
     syncLocal: "仅本机",
     syncProgress: "同步阅读成果",
     syncFull: "完整同步",
+    localOnly: "仅本机保存，未上传阅读成果。",
     "restored": "已恢复上次阅读记录",
     "viewerLabel": "PDF 阅读器，共 {count} 页",
     selectionActions: "选文操作",

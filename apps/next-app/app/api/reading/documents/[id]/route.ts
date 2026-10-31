@@ -32,7 +32,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
     const access = await resolve(request, context.params);
     if (!access) return readingJson({ code: 'not_found' }, 404);
     const result = await saveReadingDocument(access.owner.id, access.id, parsed.data.revision, parsed.data.state);
-    return result.status === 'saved' ? readingJson({ document: result.document })
+    return result.status === 'saved' || result.status === 'local' ? readingJson({ document: result.document, persisted: result.status === 'saved' })
       : readingJson({ code: result.status }, result.status === 'conflict' ? 409 : result.status === 'invalid_reference' ? 400 : 404);
   } catch (error) {
     if (error instanceof SyntaxError) return readingJson({ code: 'invalid_request' }, 400);

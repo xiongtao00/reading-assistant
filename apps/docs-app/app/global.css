@@ -6,7 +6,7 @@
 @import 'fumadocs-ui/css/preset.css';
 @import "tw-animate-css";
 
-/* Import shared UI styles from TinyShip theme system LAST to ensure theme variables take precedence */
+/* Import shared UI styles from Reading Assistant theme system LAST to ensure theme variables take precedence */
 @import "../../../libs/ui/styles/index.css";
 
 @custom-variant dark (&:is(.dark *));  

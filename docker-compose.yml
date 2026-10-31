@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   # Next.js 应用
-  tinyship-next:
+  reading-assistant-next:
     build:
       context: .
       dockerfile: apps/next-app/Dockerfile
@@ -10,8 +10,8 @@ services:
         # Optional: Pass build args if needed (for CI/CD)
         - NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
         - NEXT_PUBLIC_WECHAT_APP_ID=${NEXT_PUBLIC_WECHAT_APP_ID:-}
-    image: tinyship-next
-    container_name: tinyship-next
+    image: reading-assistant-next
+    container_name: reading-assistant-next
     ports:
       - "7001:7001"
     env_file:
@@ -21,7 +21,7 @@ services:
       - next
 
   # Nuxt.js 应用
-  tinyship-nuxt:
+  reading-assistant-nuxt:
     build:
       context: .
       dockerfile: apps/nuxt-app/Dockerfile
@@ -29,8 +29,8 @@ services:
         # Optional: Pass build args if needed (for CI/CD)
         - NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
         - NEXT_PUBLIC_WECHAT_APP_ID=${NEXT_PUBLIC_WECHAT_APP_ID:-}
-    image: tinyship-nuxt
-    container_name: tinyship-nuxt
+    image: reading-assistant-nuxt
+    container_name: reading-assistant-nuxt
     ports:
       - "7001:7001"
     env_file:
@@ -40,12 +40,12 @@ services:
       - nuxt
 
   # TanStack Start app
-  tinyship-tanstack:
+  reading-assistant-tanstack:
     build:
       context: .
       dockerfile: apps/tanstack-app/Dockerfile
-    image: tinyship-tanstack
-    container_name: tinyship-tanstack
+    image: reading-assistant-tanstack
+    container_name: reading-assistant-tanstack
     ports:
       - "7001:7001"
     env_file:

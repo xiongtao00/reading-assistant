@@ -1,5 +1,5 @@
 {
-  "name": "@tinyship/nuxt-app",
+  "name": "@reading-assistant/nuxt-app",
   "private": true,
   "type": "module",
   "scripts": {

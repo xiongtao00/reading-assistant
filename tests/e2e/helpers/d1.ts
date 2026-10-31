@@ -18,7 +18,7 @@ export function sqlString(value: string): string {
 export async function executeLocalD1(sql: string): Promise<void> {
   await execFileAsync(
     wranglerPath,
-    ['d1', 'execute', 'tinyship-db', '--local', '--command', sql],
+    ['d1', 'execute', 'reading-assistant-db', '--local', '--command', sql],
     { cwd: tanstackDir },
   );
 }

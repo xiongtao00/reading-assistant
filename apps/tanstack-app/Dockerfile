@@ -31,7 +31,7 @@ ENV NODE_OPTIONS=${NODE_OPTIONS}
 # Install dependencies
 RUN pnpm install --frozen-lockfile
 # Build with Nitro (produces self-contained .output/)
-RUN pnpm --filter @tinyship/tanstack-app run build:node
+RUN pnpm --filter @reading-assistant/tanstack-app run build:node
 
 # Production image
 FROM base AS runner

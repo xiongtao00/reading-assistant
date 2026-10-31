@@ -145,7 +145,7 @@ export const wechatPlugin = (options: WeChatPluginOptions): BetterAuthPlugin => 
             // Using .internal TLD to indicate internal-use virtual email
             user = await ctx.context.internalAdapter.createUser({
               name: profile.nickname,
-              email: `wechat.${nanoid(8)}@tinyship.internal`,
+              email: `wechat.${nanoid(8)}@reading-assistant.internal`,
               emailVerified: true,
               image: profile.headimgurl,
             });

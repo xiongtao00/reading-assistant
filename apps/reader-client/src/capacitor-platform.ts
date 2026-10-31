@@ -15,6 +15,7 @@ const SecureCredentials = registerPlugin<{ save(options: { key: string; value: s
 export async function createCapacitorPlatform(): Promise<ReadingPlatform | null> {
   if (!Capacitor.isNativePlatform()) return null;
   let pendingState: string | null = null;
+  let pendingExchange: { verifier: string; endpoint: string } | null = null;
   const authListeners = new Set<(credential: string) => void>();
   const sharedLinkListeners = new Set<(url: string) => void>();
   const sharedFileListeners = new Set<(file: ReadingFileSource) => void>();
@@ -24,9 +25,17 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     const result = parseReadingAuthCallback(detail.url, pendingState);
     if (result) {
       pendingState = null;
-      void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential }).then(() => {
-        for (const listener of authListeners) listener(result.credential);
-      }).catch(() => { /* A failed secure write must not establish a session. */ });
+      const exchange = pendingExchange;
+      pendingExchange = null;
+      if (!exchange) return;
+      void (async () => {
+        const response = await fetch(exchange.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: result.code, verifier: exchange.verifier }) });
+        if (!response.ok) throw new Error('exchange_failed');
+        const data = await response.json() as { credential?: string };
+        if (typeof data.credential !== 'string' || data.credential.length > 4096) throw new Error('invalid_credential');
+        await SecureCredentials.save({ key: 'mobile-reading-credential', value: data.credential });
+        for (const listener of authListeners) listener(data.credential);
+      })().catch(() => { /* Failed exchange or secure storage leaves the reader signed out. */ });
       return;
     }
     try {
@@ -79,9 +88,16 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     },
     async openExternalLogin(returnUrl: string) {
       const url = new URL(returnUrl);
-      if (url.protocol !== 'https:' && url.protocol !== 'readingassistant:') throw new Error('invalid_login_callback');
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/api/mobile/auth/start') throw new Error('invalid_login_callback');
       pendingState = url.searchParams.get('state');
       if (!pendingState) throw new Error('missing_login_state');
+      const random = crypto.getRandomValues(new Uint8Array(32));
+      const verifier = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+      const challenge = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+      url.searchParams.set('code_challenge', challenge);
+      url.searchParams.set('returnUrl', 'readingassistant://auth/callback');
+      pendingExchange = { verifier, endpoint: new URL('/api/mobile/auth/exchange', url).href };
       await Browser.open({ url: url.href, presentationStyle: 'popover' });
     },
     onAuthCallback(listener) {

@@ -13,6 +13,7 @@ import type { ReadingSyncMode } from '@libs/reading/preferences';
 import { readingBackupMaxBytes } from '@libs/reading/backup';
 import { getReadingPlatform, subscribeReadingPlatform } from '@libs/reading/platform';
 import { readerShortcut } from './reader-shortcuts';
+import { nativeReadingSessionReady } from '@libs/reading/native-credential';
 import { SelectionMenu } from "./selection-menu";
 import { RelocationNote } from './relocation-note';
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
@@ -138,12 +139,12 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
     const leave = (event: BeforeUnloadEvent) => {
       if (controller.dirty) { flush(); event.preventDefault(); event.returnValue = ''; }
     };
-    window.addEventListener('pagehide', flush); window.addEventListener('online', flush); window.addEventListener('beforeunload', leave);
+    window.addEventListener('pagehide', flush); window.addEventListener('online', flush); window.addEventListener(nativeReadingSessionReady, flush); window.addEventListener('beforeunload', leave);
     return () => {
       cancelled = true;
       stopPlatform(); stopLink?.(); stopFile?.();
       controller.dispose();
-      window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener('beforeunload', leave);
+      window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener(nativeReadingSessionReady, flush); window.removeEventListener('beforeunload', leave);
     };
   }, [accountId, sessionPending]);
   function locateCard(card: ReadingCard) {

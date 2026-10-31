@@ -5,6 +5,7 @@ import { resolveMobileSession } from '@libs/auth/mobile-session';
 import { db, session } from '@libs/database';
 import { eq } from 'drizzle-orm';
 import { createNativeReadingSession } from '@libs/auth/native-session-store';
+import { createNativeRefreshCredential } from '@libs/auth/native-refresh';
 
 export const runtime = 'nodejs';
 export async function POST(request: Request) {
@@ -29,5 +30,6 @@ export async function POST(request: Request) {
   if (!account || !browserExpiresAt) return Response.json({ code: 'login_required' }, { status: 401, headers });
   const nativeSessionId = await createNativeReadingSession(account.userId, browserExpiresAt);
   const credential = createMobileCredential(account.userId, nativeSessionId);
-  return Response.json({ credential, accountId: account.userId, expiresAt: account.expiresAt }, { headers });
+  const refreshCredential = await createNativeRefreshCredential(account.userId, nativeSessionId, browserExpiresAt);
+  return Response.json({ credential, refreshCredential, accountId: account.userId, expiresAt: account.expiresAt }, { headers });
 }

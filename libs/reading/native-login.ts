@@ -1,4 +1,5 @@
 import { parseReadingAuthCallback } from './auth-callback';
+import { parseNativeReadingCredentials } from './native-credential';
 
 /** System-browser PKCE login shared by native hosts. */
 export function createNativeReadingLogin(dependencies: {
@@ -40,15 +41,21 @@ export function createNativeReadingLogin(dependencies: {
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw new Error('exchange_failed');
-      const data = await response.json() as { credential?: string };
+      const data = await response.json() as { credential?: string; refreshCredential?: string; accountId?: string };
       if (typeof data.credential !== 'string' || !data.credential || data.credential.length > 4096) throw new Error('invalid_credential');
+      let saved = data.credential;
+      if (data.refreshCredential !== undefined) {
+        const bundle = parseNativeReadingCredentials(JSON.stringify({ version: 1, credential: data.credential, refreshCredential: data.refreshCredential, accountId: data.accountId }));
+        if (!bundle) throw new Error('invalid_credential');
+        saved = JSON.stringify(bundle);
+      }
       if (exchange.generation !== generation) return false;
       saving = saving.catch(() => {}).then(async () => {
-        if (exchange.generation === generation) await dependencies.save(data.credential!);
+        if (exchange.generation === generation) await dependencies.save(saved);
       });
       await saving;
       if (exchange.generation !== generation) return false;
-      for (const listener of listeners) listener(data.credential);
+      for (const listener of listeners) listener(saved);
       return true;
     },
     onAuthCallback(listener: (credential: string) => void) {

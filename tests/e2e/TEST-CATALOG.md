@@ -1570,6 +1570,11 @@ pending; these browser checks do not establish native readiness.
 
 ### Native account and incoming-share regression (2026-10-31)
 
+- PKCE exchange issues a short-lived access credential and a separate opaque refresh credential. Store both only in the native secure credential slot. API requests attach only access credentials; refresh credentials go only in the trusted refresh/logout body.
+- After background suspension or process restart exceeds access expiry, refresh against a live matching native session before resolving the account. Expired/revoked refresh records or sessions fail; refresh must never restore a browser session or change accounts.
+- Offline start can use only the previously verified access/account binding. Network loss during refresh preserves that binding for local reading. Logout removes both credentials and revokes the native session even if the access credential expired.
+- Verified: 396 unit tests including native refresh route/SQLite/session checks, 11 Web account/version scenarios and 5 standalone scenarios; four application typechecks, Next/standalone builds, iOS resource sync and macOS unsigned `.app` packaging passed. Native Keychain/background/browser callback interaction remains unverified.
+
 - Both native adapters use the same system-browser PKCE login: accept only the expected state, redeem each code once, omit cookies, and reject redirects. A newer login invalidates older responses; logout cancels pending login before removing credentials.
 - macOS stores credentials through restricted Keychain commands and receives the registered custom URL scheme. Verify on a built macOS app that the system browser returns to the existing reader window and logout removes the native session.
 - iOS Share Extension accepts HTTP(S) URLs and supported file representations. A cold-start URL waits for the first workspace subscriber. Input queued for an old workspace must not appear after an account switch.

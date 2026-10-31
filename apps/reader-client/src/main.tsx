@@ -13,6 +13,7 @@ import { createCapacitorPlatform } from './capacitor-platform';
 import { createTauriPlatform } from './tauri-platform';
 import { createReadingAuthFetch, createReadingRemoteFetch } from '@libs/reading/auth-request';
 import { parseNativeReadingIdentity, resolveNativeReadingAccount } from '@libs/reading/native-account';
+import { nativeReadingSessionReady, parseNativeReadingCredentials, refreshNativeReadingCredentials, type NativeReadingCredentials } from '@libs/reading/native-credential';
 
 const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
 if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
@@ -25,6 +26,7 @@ function ReaderApplication() {
   const [native, setNative] = useState<ReadingPlatform | null>(null);
   const [authError, setAuthError] = useState(false);
   const credential = useRef<string | null>(null);
+  const credentials = useRef<NativeReadingCredentials | null>(null);
   const generation = useRef(0);
   const secureWrites = useRef(Promise.resolve());
   const apiOrigin = import.meta.env.VITE_READING_API_ORIGIN;
@@ -44,21 +46,38 @@ function ReaderApplication() {
     const previousFetch = window.fetch;
     const checkAccount = async (value: string | null) => {
       const current = ++generation.current;
-      credential.current = value;
+      verifiedAccountId = undefined;
+      const bundle = parseNativeReadingCredentials(value);
+      credentials.current = bundle;
+      credential.current = bundle?.credential || value;
       setAccountId(undefined);
       setSessionPending(true);
       try {
         if (!value) return;
+        if (value.startsWith('{') && !bundle) throw new Error('invalid_credential');
         const origin = apiOrigin || location.origin;
         const raw = await securePlatform?.loadCredential?.('mobile-reading-identity') || null;
-        const offline = parseNativeReadingIdentity(raw, value, origin);
+        const offline = parseNativeReadingIdentity(raw, credential.current!, origin);
+        if (bundle) {
+          try {
+            const refreshed = await refreshNativeReadingCredentials(window.fetch, bundle);
+            if (disposed || current !== generation.current) return;
+            await saveSecure('mobile-reading-credential', JSON.stringify(refreshed), current);
+            if (disposed || current !== generation.current) return;
+            credentials.current = refreshed; credential.current = refreshed.credential;
+          } catch (error) {
+            if (error instanceof Error && ('status' in error || error.message === 'native_refresh_mismatch')) throw error;
+          }
+        }
+        if (disposed || current !== generation.current) return;
         const data = await resolveNativeReadingAccount(window.fetch, offline);
+        if (bundle && data.accountId !== bundle.accountId) throw new Error('native_refresh_mismatch');
         if (!disposed && current === generation.current) {
-          if (!data.offline) await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: value, apiOrigin: origin }), current);
+          if (!data.offline) await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: credential.current, apiOrigin: origin }), current);
           if (!disposed && current === generation.current) { verifiedAccountId = data.accountId; setAccountId(data.accountId); setAuthError(false); }
         }
       } catch {
-        if (!disposed && current === generation.current) { credential.current = null; setAuthError(true); }
+        if (!disposed && current === generation.current) { credential.current = null; verifiedAccountId = undefined; setAuthError(true); }
       } finally {
         if (!disposed && current === generation.current) setSessionPending(false);
       }
@@ -69,26 +88,39 @@ function ReaderApplication() {
       const current = generation.current;
       renewing = true;
       try {
-        const response = await window.fetch('/api/reading/account/refresh', { method: 'POST', signal: AbortSignal.timeout(15000) });
-        if (disposed || current !== generation.current || credential.current !== previous) return;
-        if (response.status === 401) {
-          credential.current = null; setAccountId(undefined); setAuthError(true);
-          return;
+        let updated: NativeReadingCredentials | null = null;
+        let next: string;
+        if (credentials.current) {
+          updated = await refreshNativeReadingCredentials(window.fetch, credentials.current);
+          next = updated.credential;
+        } else {
+          const response = await window.fetch('/api/reading/account/refresh', { method: 'POST', signal: AbortSignal.timeout(15000) });
+          if (!response.ok) throw Object.assign(new Error('native_refresh_failed'), { status: response.status });
+          const data = await response.json() as { credential?: string; accountId?: string };
+          if (data.accountId !== verifiedAccountId || typeof data.credential !== 'string' || !data.credential || data.credential.length > 3072) throw new Error('native_refresh_mismatch');
+          next = data.credential;
         }
-        if (!response.ok) return;
-        const data = await response.json() as { credential?: string; accountId?: string };
-        if (data.accountId !== verifiedAccountId || typeof data.credential !== 'string' || !data.credential || data.credential.length > 4096) return;
         if (disposed || current !== generation.current || credential.current !== previous) return;
-        await saveSecure('mobile-reading-credential', data.credential, current);
+        await saveSecure('mobile-reading-credential', updated ? JSON.stringify(updated) : next, current);
         if (disposed || current !== generation.current || credential.current !== previous) return;
-        await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: verifiedAccountId, credential: data.credential, apiOrigin: apiOrigin || location.origin }), current);
-        if (!disposed && current === generation.current && credential.current === previous) credential.current = data.credential;
-      } catch { /* Network loss leaves local reading available; retry on reconnect. */ }
+        await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: verifiedAccountId, credential: next, apiOrigin: apiOrigin || location.origin }), current);
+        if (!disposed && current === generation.current && credential.current === previous) {
+          credentials.current = updated; credential.current = next;
+          window.dispatchEvent(new Event(nativeReadingSessionReady));
+        }
+      } catch (error) {
+        if (!disposed && current === generation.current && credential.current === previous && error instanceof Error && ('status' in error && (error.status === 401 || error.status === 403) || error.message === 'native_refresh_mismatch')) {
+          credential.current = null; setAccountId(undefined); setAuthError(true);
+        }
+        // Network loss preserves local reading; retry on reconnect or activation.
+      }
       finally { renewing = false; }
     };
     const reconnect = () => { void renew(); };
     const timer = window.setInterval(reconnect, 120000);
+    const visible = () => { if (document.visibilityState === 'visible') reconnect(); };
     window.addEventListener('online', reconnect);
+    window.addEventListener('focus', reconnect); document.addEventListener('visibilitychange', visible);
     void createCapacitorPlatform().then(platform => platform || createTauriPlatform()).then(async platform => {
       if (disposed || !platform) { if (!disposed) setSessionPending(false); return; }
       setReadingPlatform(platform);
@@ -105,7 +137,7 @@ function ReaderApplication() {
         if (!disposed && !callbackReceived) await checkAccount(stored || null);
       } catch { if (!disposed) setSessionPending(false); }
     }).catch(() => { if (!disposed) { setSessionPending(false); setAuthError(true); } });
-    return () => { disposed = true; generation.current++; unsubscribe?.(); window.clearInterval(timer); window.removeEventListener('online', reconnect); credential.current = null; window.fetch = previousFetch; };
+    return () => { disposed = true; generation.current++; unsubscribe?.(); window.clearInterval(timer); window.removeEventListener('online', reconnect); window.removeEventListener('focus', reconnect); document.removeEventListener('visibilitychange', visible); credential.current = null; credentials.current = null; window.fetch = previousFetch; };
   }, [apiOrigin]);
 
   async function login() {
@@ -121,8 +153,8 @@ function ReaderApplication() {
     generation.current++;
     // Start the request while the credential is still attached; local logout
     // must proceed even if the device cannot reach the revocation endpoint.
-    const revoke = window.fetch('/api/reading/account/logout', { method: 'POST', signal: AbortSignal.timeout(15000) }).catch(() => {});
-    credential.current = null;
+    const revoke = window.fetch('/api/reading/account/logout', { method: 'POST', ...(credentials.current ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshCredential: credentials.current.refreshCredential }) } : {}), signal: AbortSignal.timeout(15000) }).catch(() => {});
+    credential.current = null; credentials.current = null;
     setAccountId(undefined);
     setSessionPending(false);
     try {

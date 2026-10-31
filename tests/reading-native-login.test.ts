@@ -12,6 +12,16 @@ function setup() {
 }
 
 describe('shared native PKCE login', () => {
+  it('saves access and refresh credentials together in the secure slot before notifying the host', async () => {
+    const { login, request, save } = setup();
+    const listener = vi.fn(); login.onAuthCallback(listener);
+    const bundle = { version: 1, credential: 'access', refreshCredential: 'a'.repeat(43), accountId: 'account-a' };
+    request.mockResolvedValue(Response.json(bundle));
+    await login.openExternalLogin('https://reader.example/api/mobile/auth/start?state=state');
+    expect(await login.receive(callback())).toBe(true);
+    expect(JSON.parse(save.mock.calls[0][0])).toEqual(bundle);
+    expect(listener).toHaveBeenCalledWith(JSON.stringify(bundle));
+  });
   it('exchanges one callback and saves the credential before notifying', async () => {
     const { login, open, save, request } = setup();
     const listener = vi.fn();

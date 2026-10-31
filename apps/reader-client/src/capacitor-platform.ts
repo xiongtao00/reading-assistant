@@ -6,7 +6,7 @@ import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
 import { parseReadingAuthCallback } from '@libs/reading/auth-callback';
 
-const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void> }>('ReadingSecureCredentials');
+const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void>; readSharedFile(options: { url: string }): Promise<{ data: string }> }>('ReadingSecureCredentials');
 
 /** Native adapter. Bearer credentials are intentionally not persisted here. */
 export async function createCapacitorPlatform(): Promise<ReadingPlatform | null> {
@@ -31,9 +31,9 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
       if (shared.protocol === 'readingassistant:' && shared.hostname === 'share' && shared.pathname === '/' && sharedFile?.startsWith('file://')) {
         void (async () => {
           try {
-            const response = await fetch(Capacitor.convertFileSrc(sharedFile));
-            if (!response.ok) return;
-            const blob = await response.blob();
+            const result = await SecureCredentials.readSharedFile({ url: sharedFile });
+            const binary = atob(result.data);
+            const blob = new Blob([Uint8Array.from(binary, character => character.charCodeAt(0))]);
             if (blob.size > 50 * 1024 * 1024) return;
             const name = shared.searchParams.get('name') || 'shared-file';
             const type = shared.searchParams.get('type') || blob.type || 'application/octet-stream';

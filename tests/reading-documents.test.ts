@@ -13,7 +13,7 @@ vi.mock('@libs/database', async () => {
   return { readingDocumentVersion: tables.readingDocumentVersion, db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
 import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
-import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
+import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, registerSyncedReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
 import { ensureReadingVersion } from '../libs/reading/versions.server';
@@ -21,6 +21,19 @@ const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
 beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
+  it('registers a device-generated identity only on explicit cloud sync and preserves owner isolation', async () => {
+    const input = { id: 'f'.repeat(64), fingerprint, title: 'Device book', format: 'txt' as const, syncMode: 'progress' as const };
+    const result = await registerSyncedReadingDocument('user:device', input);
+    expect(result.status).toBe('ready');
+    expect(await getReadingImport('user:device', input.id)).toBeNull();
+    expect((await registerSyncedReadingDocument('user:device', input)).status).toBe('ready');
+    expect((await registerSyncedReadingDocument('user:stranger', input)).status).toBe('conflict');
+    const duplicate = await registerSyncedReadingDocument('user:device', { ...input, id: 'e'.repeat(64) });
+    expect(duplicate.status).toBe('association_required');
+    const state = { ...emptyReadingState(), syncMode: 'progress' as const, cards: [{ ...card(), sourceReference: { snapshotId: 'b'.repeat(64), locator: { kind: 'page' as const, page: 1, top: 0 } } }] };
+    expect((await saveReadingDocument('user:device', input.id, 0, state)).status).toBe('saved');
+    expect(await getReadingImport('user:device', input.id)).toBeNull();
+  });
   it('revokes cloud snapshot and image access while a document is in trash', async () => {
     const document = await openReadingDocument('user:deleted-assets', fingerprint, 'book.txt', 'txt');
     await saveReadingImport('user:deleted-assets', document.id, { kind: 'file', name: 'book.txt', format: 'txt', fingerprint, mediaType: 'text/plain', byteLength: 4 }, { title: 'book', blocks: [{ id: 'p1', text: 'book', page: 1 }] });
@@ -126,9 +139,19 @@ describe('owner-scoped reading documents', () => {
   });
 });
 
-import { getReadingImport, saveReadingImport } from '../libs/reading/imports';
+import { createReadingImportSnapshot, getReadingImport, saveReadingImport, saveDeviceReadingSnapshot } from '../libs/reading/imports';
 import { referenceFor } from '../libs/reading/import-model';
 describe('immutable reading imports', () => {
+  it('persists an explicitly full-synced device snapshot without changing its citation identity', async () => {
+    const id = 'd'.repeat(64);
+    await registerSyncedReadingDocument('user:full-device', { id, fingerprint, title: 'local.txt', format: 'txt', syncMode: 'full' });
+    const snapshot = createReadingImportSnapshot(id, { kind: 'file', name: 'local.txt', format: 'txt', fingerprint, mediaType: 'text/plain', byteLength: 16 }, { title: 'Local file', blocks: [{ id: 'p-1', kind: 'paragraph', paragraph: 1, text: 'The local source passage.' }] });
+    await saveDeviceReadingSnapshot('user:full-device', snapshot);
+    expect(await getReadingImport('user:full-device', id)).toEqual(snapshot);
+    const state = { ...emptyReadingState(), syncMode: 'full' as const, cards: [{ ...card(), sourceReference: { snapshotId: snapshot.snapshotId, locator: { kind: 'block' as const, blockId: 'p-1', paragraph: 1 } } }] };
+    expect((await saveReadingDocument('user:full-device', id, 0, state)).status).toBe('saved');
+    await expect(saveDeviceReadingSnapshot('user:stranger', snapshot)).rejects.toThrow('not found');
+  });
   it('backfills old records without changing state and freezes normalized content across reimports', async () => {
     const document = await openReadingDocument('guest:one', fingerprint, 'old.txt', 'txt');
     const state = { ...emptyReadingState(), cards: [card()], currentPage: 2 };

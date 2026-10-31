@@ -45,6 +45,98 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('uploads the device snapshot and original only after full sync is enabled', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    const original = new File(['The private original bytes.'], 'full.txt', { type: 'text/plain' });
+    await workspace.open([original]);
+    const document = view.files[0].reading.document;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/reading/documents') return Response.json({ document });
+      if (url.startsWith('blob:')) return new Response(original);
+      if (url.endsWith('/file')) return Response.json({ storageKey: 'owned/original' });
+      const payload = JSON.parse(init!.body as string);
+      return Response.json({ document: { ...document, revision: payload.revision + 1, state: payload.state } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.setSyncMode('full');
+    const registration = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
+    expect(registration.snapshot.content.blocks[0].text).toBe('The private original bytes.');
+    expect(fetcher.mock.calls[3][0]).toBe(`/api/reading/documents/${document.id}/file`);
+    expect(await (fetcher.mock.calls[3][1]!.body as Blob).text()).toBe('The private original bytes.');
+    expect(view.files[0].reading.document.storageKey).toBe('owned/original');
+  });
+  it('does not re-enable cloud sync when an older registration finishes after stopping sync', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Private bytes.'], 'local.txt')]);
+    const document = view.files[0].reading.document;
+    let finish!: (response: Response) => void;
+    const fetcher = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    vi.stubGlobal('fetch', fetcher);
+    const enabling = workspace.setSyncMode('progress');
+    await workspace.setSyncMode('local');
+    finish(Response.json({ document }));
+    await enabling;
+    expect(view.files[0].reading.document.state.syncMode).toBe('local');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(workspace.dirty).toBe(false);
+  });
+  it('keeps account imports and reading results on device and restores them offline', async () => {
+    workspace.dispose();
+    const fetcher = vi.fn(() => { throw new Error('network forbidden'); });
+    vi.stubGlobal('fetch', fetcher);
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['A local account passage.'], 'account.txt')]);
+    const id = view.files[0].id;
+    workspace.selection('A local account passage.', 1, 0);
+    workspace.toggleMark();
+    const cardId = workspace.createAskCard()!;
+    workspace.updateCard(cardId, { question: 'Local draft question' });
+    await workspace.flushAll();
+    expect(view.files[0].reading.status).toBe('local');
+    workspace.dispose();
+    vi.stubGlobal('sessionStorage', storage());
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.restore();
+    expect(view.files[0].id).toBe(id);
+    expect(view.files[0].reading.document.state.marks).toHaveLength(1);
+    expect(view.files[0].reading.document.state.cards[0].question).toBe('Local draft question');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('does not reveal another account local originals or results', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['Private account A passage.'], 'private.txt')]);
+    workspace.dispose();
+    const fetcher = vi.fn(() => { throw new Error('network forbidden'); });
+    vi.stubGlobal('fetch', fetcher);
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-b' });
+    await workspace.restore();
+    expect(view.files).toHaveLength(0);
+    expect(cache.records.size).toBe(1);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('registers metadata and saves results without sending a snapshot when progress sync is enabled', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['A private full document body.'], 'local.txt')]);
+    const document = view.files[0].reading.document;
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/reading/documents') return Response.json({ document });
+      const payload = JSON.parse(init!.body as string);
+      return Response.json({ document: { ...document, state: payload.state, revision: payload.revision + 1 } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.setSyncMode('progress');
+    await workspace.flushAll();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const registration = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
+    expect(registration.syncMode).toBe('progress');
+    expect(registration.snapshot).toBeUndefined();
+    expect(JSON.stringify(fetcher.mock.calls)).not.toContain('A private full document body.');
+    expect(view.files[0].reading.status).toBe('saved');
+  });
   it('answers a local-only card without uploading that card or requiring a cloud record', async () => {
     docs[0].state.syncMode = 'local';
     await workspace.open([files()[0]]);

@@ -1,0 +1,51 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/auth/get-session**', route => route.fulfill({ json: {
+    user: { id: 'local-account-test', name: 'Reader', email: 'reader@example.test', emailVerified: true },
+    session: { id: 'local-session', userId: 'local-account-test', expiresAt: '2099-01-01T00:00:00.000Z' },
+  } }));
+});
+
+test('account file and card drafts survive reload without uploading reading data', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/reading/')) requests.push(request.url()); });
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'private-account.txt', mimeType: 'text/plain', buffer: Buffer.from('A private passage stored only on this account device.') });
+  await expect(page.getByRole('tab', { name: 'private-account.txt', exact: true })).toBeVisible();
+  await page.getByTestId('reading-paragraph').first().evaluate(element => {
+    const range = document.createRange(); range.selectNodeContents(element.querySelector('p') || element);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('My private draft question');
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('My private draft question');
+  expect(requests).toEqual([]);
+});
+
+test('progress sync sends metadata and results without the original or snapshot', async ({ page }) => {
+  const bodies: Record<string, unknown>[] = [];
+  let id = '';
+  await page.route('**/api/reading/documents', async route => {
+    const body = route.request().postDataJSON(); bodies.push(body); id = body.id;
+    await route.fulfill({ json: { document: { ...body, revision: 0, state: { cards: [], currentPage: 1, scale: 1.25, syncMode: 'progress' } } } });
+  });
+  await page.route('**/api/reading/documents/*', async route => {
+    const body = route.request().postDataJSON(); bodies.push(body);
+    await route.fulfill({ json: { document: { id, revision: body.revision + 1, state: body.state }, persisted: true } });
+  });
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'sync.txt', mimeType: 'text/plain', buffer: Buffer.from('Do not upload this full original body.') });
+  await expect(page.getByRole('tab', { name: 'sync.txt', exact: true })).toBeVisible();
+  await page.getByTestId('reading-save-state').getByRole('combobox').selectOption('progress');
+  await expect.poll(() => bodies.length).toBe(2);
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'saved');
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0].snapshot).toBeUndefined();
+  expect(JSON.stringify(bodies)).not.toContain('Do not upload this full original body.');
+});

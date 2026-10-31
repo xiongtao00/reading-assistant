@@ -79,7 +79,7 @@ export default function Home() {
   useEffect(() => {
     if (sessionPending) return;
     setWorkspace(emptyWorkspace());
-    const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId }); manager.current = controller;
+    const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId, accountId }); manager.current = controller;
     void controller.restore();
     const flush = () => { void controller.flushAll(); };
     const leave = (event: BeforeUnloadEvent) => {

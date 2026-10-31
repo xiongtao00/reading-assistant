@@ -19,6 +19,7 @@ export class ReadingAutosave {
   constructor(document: ReadingDocument, private publish: (view: ReadingView) => void, private writable = true) {
     this.document = document;
     if (!writable) { this.emit(); return; }
+    if (document.state.syncMode === 'local') this.status = 'local';
     try {
       const ownDraft = sessionStorage.getItem(key(document.id));
       const raw = ownDraft || localStorage.getItem(key(document.id));

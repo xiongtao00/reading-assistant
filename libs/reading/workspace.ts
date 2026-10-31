@@ -19,7 +19,7 @@ export type ReadingFileView = {
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
 export type WorkspaceView = { files: ReadingFileView[]; pendingTabs: ReadingPendingTab[]; activeId: string | null; busy: boolean; refreshingId: string | null; error: WorkspaceError | null; restoreFailed: boolean };
-type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number; answerController?: AbortController };
+type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number; answerController?: AbortController; deviceSnapshot?: ReadingImportSnapshot; cloudRegistered?: boolean; syncGeneration?: number };
 export const emptyWorkspace = (): WorkspaceView => ({ files: [], pendingTabs: [], activeId: null, busy: false, refreshingId: null, error: null, restoreFailed: false });
 
 /** One autosave queue and selection per open document; only the active document is rendered. */
@@ -37,17 +37,27 @@ export class ReadingWorkspace {
   private restoreFailed = false;
   private operation = 0;
   private disposed = false;
-  constructor(private publish: (view: WorkspaceView) => void, private options: { localGuest?: boolean } = {}) {}
+  constructor(private publish: (view: WorkspaceView) => void, private options: { localGuest?: boolean; accountId?: string } = {}) {}
+  private deviceKey(id: string) { return `reading-device-document-v1:${this.options.accountId}:${id}`; }
   private async localGuestImport(file: File, id?: string) {
     const { parseLocalReadingFile, createLocalReadingSnapshot } = await import('./import-parser.client');
     const parsed = await parseLocalReadingFile(file);
-    const identityKey = `reading-guest-identity-v1:${parsed.format}:${parsed.fingerprint}`;
+    const identityKey = `reading-device-identity-v1:${this.options.accountId || 'guest'}:${parsed.format}:${parsed.fingerprint}`;
     const cachedId = localStorage.getItem(identityKey);
     id ||= cachedId && /^[0-9a-f]{64}$/.test(cachedId) ? cachedId : crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
     localStorage.setItem(identityKey, id);
-    const snapshot = await createLocalReadingSnapshot(id, file, parsed);
-    const document: ReadingDocument = { id, title: file.name, fingerprint: parsed.fingerprint, format: parsed.format, revision: 0, state: emptyReadingState(), import: { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser } };
-    return { document, snapshot, scope: 'guest' as const };
+    let snapshot = await createLocalReadingSnapshot(id, file, parsed);
+    let document: ReadingDocument = { id, title: file.name, fingerprint: parsed.fingerprint, format: parsed.format, revision: 0, state: { ...emptyReadingState(), syncMode: 'local' }, import: { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser } };
+    let registered = false;
+    if (this.options.accountId) {
+      const stored = localStorage.getItem(this.deviceKey(id));
+      if (stored) {
+        const value = JSON.parse(stored) as { document: ReadingDocument; snapshot: ReadingImportSnapshot; registered: boolean };
+        if (value.document.id !== id || value.document.fingerprint !== parsed.fingerprint || value.snapshot.documentId !== id) throw new Error('invalid_local_document');
+        document = value.document; snapshot = value.snapshot; registered = value.registered;
+      }
+    }
+    return { document, snapshot, scope: this.options.accountId ? 'account' as const : 'guest' as const, registered };
   }
   get active() { return this.activeId ? this.files.get(this.activeId) : undefined; }
   get dirty() { return [...this.files.values()].some(file => file.session.dirty); }
@@ -56,7 +66,7 @@ export class ReadingWorkspace {
   }
   private current(token: number) { return !this.disposed && token === this.operation; }
   private persist() {
-    writeCachedWorkspace({ ids: this.cachedOrder, activeId: this.active?.cacheId || null });
+    writeCachedWorkspace({ ids: this.cachedOrder, activeId: this.active?.cacheId || null }, this.options.accountId ? `user:${this.options.accountId}` : this.options.localGuest ? 'guest' : undefined);
   }
   select(id: string) {
     if (this.disposed || (this.busy && !this.refreshingId && ![...this.pending.values()].some(item => item.view.status === 'loading')) || (!this.files.has(id) && !this.pending.has(id))) return;
@@ -87,16 +97,20 @@ export class ReadingWorkspace {
     if (pending.source.kind === 'web') await this.openWeb(pending.source.url);
     else await this.open([pending.source.file], pending.source.resources);
   }
-  private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean, content?: ReadableContent) {
+  private add(document: ReadingDocument, file: File, scope: Scope, cacheId: string | null, restored: boolean, content?: ReadableContent, deviceSnapshot?: ReadingImportSnapshot, registered = false) {
     if (scope === 'guest') document = { ...document, state: { cards: [], currentPage: 1, scale: document.state.scale } };
     let managed: ManagedFile | undefined;
     let latest!: ReadingView;
     const session = new ReadingAutosave(document, reading => {
       latest = reading;
+      if (deviceSnapshot && this.options.accountId) {
+        try { localStorage.setItem(this.deviceKey(document.id), JSON.stringify({ document: reading.document, snapshot: deviceSnapshot, registered: managed?.cloudRegistered ?? registered })); }
+        catch { reading.localBackupAvailable = false; }
+      }
       if (managed && this.files.get(document.id) === managed) { managed.view.reading = reading; this.emit(); }
     }, scope === 'account');
     managed = {
-      session, cacheId, generation: 0,
+      session, cacheId, generation: 0, deviceSnapshot, cloudRegistered: registered,
       view: { id: document.id, name: file.name, url: URL.createObjectURL(file), content, reading: latest, scope,
         selectedText: '', selectionTop: 16, selectionPage: 1, generating: false, error: null, cacheWarning: !cacheId,
         restored: restored || document.revision > 0 || latest.document.state.cards.length > 0 },
@@ -193,9 +207,9 @@ export class ReadingWorkspace {
       const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, [], file.name, snapshot);
       if (!this.current(token)) return;
       let cacheId: string | null = null;
-      try { cacheId = await cacheReadingFile(file, id); } catch { /* Reading remains available until the app closes. */ }
+      try { cacheId = await cacheReadingFile(file, id, { scope: 'account', ownerId: snapshot ? this.options.accountId : undefined }); } catch { /* Reading remains available until the app closes. */ }
       if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
-      this.add(data.document, file, 'account', cacheId, true, content);
+      this.add(data.document, file, 'account', cacheId, true, content, this.options.accountId ? snapshot : undefined, true);
       if (cacheId) this.cachedOrder.push(cacheId);
       this.activeId = id;
       this.persist();
@@ -258,14 +272,14 @@ export class ReadingWorkspace {
         const pendingId = placeholders[index];
         if (!this.current(token)) return;
         try {
-          const response = this.options.localGuest ? Response.json(await this.localGuestImport(file)) : await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal: this.loadController.signal });
+          const response = this.options.localGuest || this.options.accountId ? Response.json(await this.localGuestImport(file)) : await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal: this.loadController.signal });
           if (!response.ok) {
             const code = (await response.json().catch(() => ({}))).code;
             const errors: Record<string, WorkspaceError> = { unsupported_format: 'unsupportedFormat', file_too_large: 'fileTooLarge', invalid_file: 'invalidFile', no_text: 'noText', text_too_large: 'textTooLarge', unsupported_encoding: 'unsupportedEncoding' };
             if (this.current(token)) { this.loadError(pendingId, errors[code] || 'openFailed'); this.emit(); }
             continue;
           }
-          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[]; registered?: boolean };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
           const existing = this.files.get(data.document.id);
@@ -274,7 +288,7 @@ export class ReadingWorkspace {
           const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, resources, path, data.snapshot);
           if (!this.current(token)) return;
           let cacheId: string | null = null;
-          try { cacheId = await cacheReadingFile(file, data.document.id, { path, scope: data.scope, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
+          try { cacheId = await cacheReadingFile(file, data.document.id, { path, scope: data.scope, ownerId: this.options.accountId, resources: resources.filter(resource => content?.assets?.[resource.path]) }); } catch { /* Reading remains available without a file cache. */ }
           if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
           if (existing) {
             const previousCacheId = existing.cacheId;
@@ -288,7 +302,7 @@ export class ReadingWorkspace {
             }
             if (this.activeId === pendingId) this.activeId = existing.view.id; this.pending.delete(pendingId); this.emit(); continue;
           }
-          const managed = this.add(data.document, file, data.scope, cacheId, false, content);
+          const managed = this.add(data.document, file, data.scope, cacheId, false, content, this.options.accountId ? data.snapshot || undefined : undefined, data.registered);
           if (cacheId) this.cachedOrder.push(cacheId);
           if (this.activeId === pendingId) this.activeId = managed.view.id;
           this.pending.delete(pendingId);
@@ -308,7 +322,7 @@ export class ReadingWorkspace {
     const token = ++this.operation; this.refreshingId = null;
     this.busy = true; this.error = null; this.restoreFailed = false; this.emit();
     try {
-      const cached = readCachedWorkspace();
+      const cached = readCachedWorkspace(this.options.accountId ? `user:${this.options.accountId}` : this.options.localGuest ? 'guest' : undefined);
       this.cachedOrder = [...cached.ids];
       const preferred = this.activeId;
       for (const id of cached.ids) {
@@ -318,11 +332,12 @@ export class ReadingWorkspace {
           const file = await loadCachedFile(id);
           if (!this.current(token)) return;
           if (!file) { this.cachedOrder = this.cachedOrder.filter(value => value !== id); continue; }
+          if (file.ownerId && file.ownerId !== this.options.accountId) continue;
           if (this.files.has(file.documentId)) {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); continue;
           }
-          const localGuest = this.options.localGuest && file.scope === 'guest' && file.type !== 'application/x-reading-web';
+          const localGuest = ((this.options.localGuest && file.scope === 'guest') || (this.options.accountId && file.ownerId === this.options.accountId)) && file.type !== 'application/x-reading-web';
           let response = localGuest ? Response.json(await this.localGuestImport(new File([file.blob], file.name, { type: file.type }), file.documentId)) : await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
           if (response.status === 404 && file.scope === 'guest' && file.type !== 'application/x-reading-web') {
             response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-Reading-Guest-Only': '1' }, body: file.blob, signal: AbortSignal.timeout(60000) });
@@ -333,12 +348,12 @@ export class ReadingWorkspace {
             this.error = 'restoreFailed'; this.restoreFailed = true; continue;
           }
           if (!response.ok) throw new Error('Restore failed');
-          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[]; registered?: boolean };
           if (!this.current(token)) return;
           const restoredFile = new File([file.blob], file.name, { type: file.type });
           const content = data.document.format === 'web' && data.snapshot ? await this.webContent(data.document, data.snapshot, file.resources) : data.document.format === 'pdf' ? undefined : await this.readContent(restoredFile, data.document, file.resources, file.path, data.snapshot);
           if (!this.current(token)) return;
-          const managed = this.add(data.document, restoredFile, data.scope, id, true, content);
+          const managed = this.add(data.document, restoredFile, data.scope, id, true, content, localGuest && this.options.accountId ? data.snapshot || undefined : undefined, data.registered);
           if (data.document.format === 'web' && data.snapshot) this.setWeb(managed, data.snapshot, data.versions || []);
           this.emit();
         } catch { if (this.current(token)) { this.error = 'restoreFailed'; this.restoreFailed = true; } }
@@ -443,18 +458,44 @@ export class ReadingWorkspace {
   async setSyncMode(mode: ReadingSyncMode) {
     const file = this.active;
     if (!file || file.view.scope !== 'account') return;
+    const generation = file.syncGeneration = (file.syncGeneration || 0) + 1;
+    const valid = () => !this.disposed && this.files.get(file.view.id) === file && generation === file.syncGeneration;
+    if (mode !== 'local' && file.deviceSnapshot) {
+      try {
+        const document = file.session.document;
+        const response = await fetch('/api/reading/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          id: document.id, fingerprint: document.fingerprint, title: document.title, format: document.format, syncMode: mode,
+          ...(mode === 'full' ? { snapshot: file.deviceSnapshot } : {}),
+        }) });
+        if (!response.ok) throw new Error('sync_registration_failed');
+        const data = await response.json() as { document: ReadingDocument };
+        if (!valid()) return;
+        file.session.document = { ...file.session.document, contentVersionId: data.document.contentVersionId };
+        file.cloudRegistered = true;
+      } catch { if (valid()) { file.view.error = 'syncFailed'; this.emit(); } return; }
+    }
     file.session.update({ ...file.session.document.state, syncMode: mode }, true);
     if (mode !== 'full' || file.session.document.storageKey) return;
     try {
       await file.session.flush();
+      if (!valid()) return;
+      if (file.session.dirty) throw new Error('save_before_original_upload');
       const source = await fetch(file.view.url);
+      if (!valid()) return;
       if (!source.ok) throw new Error('local_file_unavailable');
       const upload = await fetch(`/api/reading/documents/${file.view.id}/file`, { method: 'POST', headers: { 'Content-Type': source.headers.get('content-type') || 'application/octet-stream' }, body: await source.blob() });
       if (!upload.ok) throw new Error('original_upload_failed');
       const data = await upload.json() as { storageKey?: string };
+      if (!valid()) return;
       if (data.storageKey) file.session.document = { ...file.session.document, storageKey: data.storageKey };
+      file.view.reading = { ...file.view.reading, document: file.session.document };
+      if (file.deviceSnapshot && this.options.accountId) {
+        try { localStorage.setItem(this.deviceKey(file.view.id), JSON.stringify({ document: file.session.document, snapshot: file.deviceSnapshot, registered: file.cloudRegistered })); }
+        catch { file.view.reading.localBackupAvailable = false; }
+      }
       this.emit();
     } catch {
+      if (!valid()) return;
       file.view.error = 'syncFailed';
       this.emit();
     }

@@ -1475,6 +1475,14 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
 # Reading Assistant platform acceptance scenarios
 
+Web account local-first verification (2026-10-31):
+`reading-local-account.spec.ts` passed 2 Chromium scenarios with an account
+session fixture: local file and card draft survive reload with no reading API
+requests; enabling progress sync sends only registration metadata and reading
+state, without the original body or parsed snapshot. Alongside guest and cloud
+library specs, the focused browser regression has 6 passing scenarios. These
+mocked transport checks do not prove a deployed object-store round trip.
+
 Web guest device parsing verification (2026-10-31):
 `reading-local-guest.spec.ts` passed 2 Chromium scenarios: TXT opens and
 restores after reload without reading API requests; PDF text extraction and

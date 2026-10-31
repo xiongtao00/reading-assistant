@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalReadingSnapshot, parseLocalReadingFile } from '../libs/reading/import-parser.client';
-import { createReadingImportSnapshot } from '../libs/reading/imports';
+import { createReadingImportSnapshot, validateDeviceReadingSnapshot } from '../libs/reading/imports';
 
 vi.mock('@libs/database', () => ({}));
 afterEach(() => vi.unstubAllGlobals());
@@ -15,6 +15,9 @@ describe('device-side file parsing', () => {
     const snapshot = await createLocalReadingSnapshot('a'.repeat(64), file, parsed);
     const server = createReadingImportSnapshot(snapshot.documentId, snapshot.source, parsed.content);
     expect(snapshot.snapshotId).toBe(server.snapshotId);
+    expect(validateDeviceReadingSnapshot(snapshot, snapshot.documentId, parsed.fingerprint)).toEqual(snapshot);
+    expect(() => validateDeviceReadingSnapshot({ ...snapshot, content: { ...snapshot.content, title: 'tampered' } }, snapshot.documentId, parsed.fingerprint)).toThrow('invalid_snapshot');
+    expect(() => validateDeviceReadingSnapshot(snapshot, 'e'.repeat(64), parsed.fingerprint)).toThrow('invalid_snapshot');
     expect(fetch).not.toHaveBeenCalled();
   });
   it('keeps fingerprints stable across renames and changes them when bytes change', async () => {

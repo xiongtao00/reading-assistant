@@ -24,6 +24,15 @@ export async function findReadingDocumentByFingerprint(ownerId: string, fingerpr
   const [row] = await db.select().from(readingDocument).where(and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.fingerprint, fingerprint), eq(readingDocument.format, format), isNull(readingDocument.deletedAt))).limit(1);
   return row ? getReadingDocument(ownerId, row.id) : null;
 }
+export async function registerSyncedReadingDocument(ownerId: string, input: { id: string; fingerprint: string; title: string; format: ReadingFormat; syncMode: 'progress' | 'full' }) {
+  const existing = await getReadingDocument(ownerId, input.id);
+  if (existing) return existing.fingerprint === input.fingerprint && existing.format === input.format ? { status: 'ready' as const, document: existing } : { status: 'conflict' as const };
+  const match = await findReadingDocumentByFingerprint(ownerId, input.fingerprint, input.format);
+  if (match) return { status: 'association_required' as const, document: match };
+  await db.insert(readingDocument).values({ ...input, ownerId, state: { ...emptyReadingState(), syncMode: input.syncMode } }).onConflictDoNothing();
+  const document = await getReadingDocument(ownerId, input.id);
+  return document ? { status: 'ready' as const, document } : { status: 'conflict' as const };
+}
 export function legacyToCard(row: { id: string; question: string; answer: string; evaluation: unknown; createdAt?: Date | string }): ReadingCard {
   const value = (row.evaluation || {}) as Record<string, unknown>;
   const hash = createHash('sha256').update(`legacy:${row.id}`).digest('hex');
@@ -56,7 +65,7 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
     return document ? { status: 'local' as const, document } : { status: 'missing' as const };
   }
   const references = state.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
-  if (references.length) {
+  if (references.length && normalizedState.syncMode !== 'progress') {
     const snapshot = await getReadingImport(ownerId, id);
     if (!snapshot) return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };
     if (references.some(reference => !resolvesReference(snapshot, reference))) return { status: 'invalid_reference' as const };

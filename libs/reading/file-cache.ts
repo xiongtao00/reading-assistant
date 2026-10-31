@@ -5,7 +5,7 @@ const activeKey = 'reading-active-file-v1';
 const workspaceKey = 'reading-workspace-v2';
 export type CachedWorkspace = { ids: string[]; activeId: string | null };
 export type CachedReadingResource = { path: string; blob: Blob; type: string };
-export type ReadingFileContext = { resources?: CachedReadingResource[]; path?: string; scope?: 'guest' | 'account' };
+export type ReadingFileContext = { resources?: CachedReadingResource[]; path?: string; scope?: 'guest' | 'account'; ownerId?: string };
 export type CachedReadingFile = ReadingFileContext & { id: string; documentId: string; name: string; type: string; blob: Blob };
 
 async function database(): Promise<IDBDatabase> {
@@ -50,8 +50,10 @@ export async function loadActiveFile(): Promise<CachedReadingFile | null> {
   const id = activeFileId();
   return id ? loadCachedFile(id) : null;
 }
-export function readCachedWorkspace(): CachedWorkspace {
-  const raw = sessionStorage.getItem(workspaceKey);
+export function readCachedWorkspace(namespace?: string): CachedWorkspace {
+  const key = namespace ? `${workspaceKey}:${namespace}` : workspaceKey;
+  // Legacy entries still require server ownership checks in workspace.restore.
+  const raw = sessionStorage.getItem(key) || (namespace ? localStorage.getItem(key) || sessionStorage.getItem(workspaceKey) : null);
   if (raw) {
     const value = JSON.parse(raw) as CachedWorkspace;
     if (!Array.isArray(value.ids) || !value.ids.every(id => typeof id === 'string') ||
@@ -59,11 +61,16 @@ export function readCachedWorkspace(): CachedWorkspace {
     const ids = [...new Set(value.ids)];
     return { ids, activeId: ids.includes(value.activeId || '') ? value.activeId : ids.at(-1) || null };
   }
-  const legacyId = activeFileId();
+  const legacyId = namespace ? null : activeFileId();
   return { ids: legacyId ? [legacyId] : [], activeId: legacyId };
 }
-export function writeCachedWorkspace(value: CachedWorkspace) {
-  if (value.ids.length) sessionStorage.setItem(workspaceKey, JSON.stringify(value));
-  else sessionStorage.removeItem(workspaceKey);
+export function writeCachedWorkspace(value: CachedWorkspace, namespace?: string) {
+  const key = namespace ? `${workspaceKey}:${namespace}` : workspaceKey;
+  if (value.ids.length) sessionStorage.setItem(key, JSON.stringify(value));
+  else sessionStorage.removeItem(key);
+  if (namespace) {
+    if (value.ids.length) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
+  }
   deactivateFile();
 }

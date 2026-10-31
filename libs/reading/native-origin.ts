@@ -10,7 +10,7 @@ export function readingNativeCors(request: Request, configured?: string): { allo
   const method = request.headers.get('access-control-request-method') || request.method;
   if (!['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'].includes(method)) return { allowed: false, headers };
   const requested = (request.headers.get('access-control-request-headers') || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
-  const allowedHeaders = ['authorization', 'content-type', 'x-file-name', 'x-reading-guest-only'];
+  const allowedHeaders = ['authorization', 'content-type', 'x-file-name', 'x-reading-guest-only', 'x-reading-protocol'];
   if (requested.some(value => !allowedHeaders.includes(value))) return { allowed: false, headers };
   headers.set('Access-Control-Allow-Origin', origin!);
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');

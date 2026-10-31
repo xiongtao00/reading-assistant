@@ -16,6 +16,7 @@ export function createReadingAuthFetch(fetcher: typeof fetch, baseUrl: string, c
     if (!token || !isReadingAuthRequest(url, baseUrl)) return fetcher(input, init);
     const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
     if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+    headers.set('X-Reading-Protocol', '1');
     return fetcher(input, { ...init, headers, redirect: 'error' });
   };
 }

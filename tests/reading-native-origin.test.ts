@@ -10,7 +10,7 @@ describe('native reading origins', () => {
     expect(isReadingNativeOrigin('*', '*')).toBe(false);
   });
   it('allows only the reading request methods and headers without cookies', () => {
-    const request = new Request('https://api.example/api/reading/books', { method: 'OPTIONS', headers: { Origin: 'capacitor://localhost', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization, content-type' } });
+    const request = new Request('https://api.example/api/reading/books', { method: 'OPTIONS', headers: { Origin: 'capacitor://localhost', 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'authorization, content-type, x-reading-protocol' } });
     const cors = readingNativeCors(request, configured);
     expect(cors.allowed).toBe(true);
     expect(cors.headers.get('Access-Control-Allow-Origin')).toBe('capacitor://localhost');

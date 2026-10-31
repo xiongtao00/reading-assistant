@@ -4,6 +4,7 @@ import { saveDeviceReadingSnapshot, validateDeviceReadingSnapshot } from '@libs/
 import { ensureReadingVersion } from '@libs/reading/versions.server';
 import { ReadingParseError } from '@libs/reading/content';
 import { readingStateSchema } from '@libs/reading/session';
+import { readingProtocolStatus } from '@libs/reading/protocol';
 import { allowReadingWrite, readingJson, readingOwner, requireReadingAccount } from '@/components/reading/server-owner';
 
 export const runtime = 'nodejs';
@@ -20,6 +21,7 @@ export async function POST(request: Request) {
   const loginRequired = await requireReadingAccount(request);
   if (loginRequired) return loginRequired;
   try {
+    if (readingProtocolStatus(request.headers.get('x-reading-protocol')) === 'unsupported') return readingJson({ code: 'unsupported_protocol', supported: '1' }, 426);
     if (Number(request.headers.get('content-length')) > maxBytes) return readingJson({ code: 'too_large' }, 413);
     const reader = request.body?.getReader();
     if (!reader) return readingJson({ code: 'invalid_request' }, 400);

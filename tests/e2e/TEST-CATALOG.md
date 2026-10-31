@@ -1533,6 +1533,13 @@ pending; these browser checks do not establish native readiness.
 
 ## Native platform acceptance scenarios
 
+### Reading protocol and old-client persistence
+
+- Reading APIs advertise a protocol version and a public, non-personal capability document. Missing version headers retain legacy compatibility; malformed or unsupported explicit versions fail before route mutations.
+- Native requests send the reading protocol header only to the trusted reading API. Native preflight permits that header without enabling arbitrary origins or headers.
+- Old clients that omit optional citation, source-range or relocation-provenance fields preserve the stored metadata for existing result IDs. Changing a passage while omitting its old reference is rejected; existing provenance is immutable. Deleting a result still deletes it, and stale revisions still conflict.
+- Verified: 399 unit tests across 62 files, four application typechecks, Next/standalone production builds. Native protocol preflight and legacy-header compatibility are covered by unit/API tests; runtime device acceptance remains separate.
+
 - iPhone and iPad can import a file through the system picker and share a URL
   into the reader.
 - iPhone and iPad can complete login in the system browser and return only via

@@ -49,6 +49,19 @@ describe('owner-scoped reading documents', () => {
     expect((await saveReadingDocument('user:device', input.id, 0, state)).status).toBe('saved');
     expect(await getReadingImport('user:device', input.id)).toBeNull();
   });
+  it('preserves relocation provenance and omitted citation fields from older clients', async () => {
+    const document = await openReadingDocument('user:compat', fingerprint, 'compat.txt', 'txt');
+    const old = { ...card(), sourceText: 'Old passage', relocatedFrom: { recordId: document.id, snapshotId: 'a'.repeat(64), resultId: randomUUID(), sourceText: 'Previous passage', method: 'manual' as const } };
+    const state = { ...emptyReadingState(), syncMode: 'progress' as const, cards: [old] };
+    const saved = await saveReadingDocument('user:compat', document.id, 0, state);
+    expect(saved.status).toBe('saved');
+    const legacy = { ...emptyReadingState(), syncMode: 'progress' as const, cards: [{ ...old, sourceText: 'Old passage' }].map(({ relocatedFrom: _ignored, sourceReference: _reference, ...value }) => value) };
+    const next = await saveReadingDocument('user:compat', document.id, 1, legacy);
+    expect(next.status).toBe('saved');
+    expect((await getReadingDocument('user:compat', document.id))?.state.cards[0]).toMatchObject({ sourceText: 'Old passage', relocatedFrom: old.relocatedFrom });
+    const changed = await saveReadingDocument('user:compat', document.id, 2, { ...legacy, cards: [{ ...legacy.cards[0], sourceText: 'Changed without reference' }] });
+    expect(changed.status).toBe('invalid_reference');
+  });
   it('preserves logical/content identity across synchronization and older-client saves', async () => {
     const identity = { documentId: 'a'.repeat(64), contentVersionId: crypto.randomUUID(), previousRecordId: 'b'.repeat(64) };
     const input = { id: 'f'.repeat(64), fingerprint, title: 'Updated file', format: 'txt' as const, syncMode: 'progress' as const, identity };

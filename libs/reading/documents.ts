@@ -71,7 +71,29 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
     if (normalizedState.identity && JSON.stringify(normalizedState.identity) !== JSON.stringify(current.state.identity)) return { status: 'conflict' as const };
     normalizedState.identity = current.state.identity;
   }
-  const references = state.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
+  for (const card of normalizedState.cards) {
+    const previous = current.state.cards.find(value => value.id === card.id);
+    if (!previous) continue;
+    if (previous.relocatedFrom) {
+      if (card.relocatedFrom && JSON.stringify(card.relocatedFrom) !== JSON.stringify(previous.relocatedFrom)) return { status: 'conflict' as const };
+      if (card.sourceText !== previous.sourceText && !card.sourceReference) return { status: 'invalid_reference' as const };
+      card.relocatedFrom = previous.relocatedFrom;
+    }
+    if ((!card.sourceReference && previous.sourceReference || !card.sourceRanges && previous.sourceRanges) && (card.sourceText !== previous.sourceText || card.page !== previous.page)) return { status: 'invalid_reference' as const };
+    card.sourceReference ??= previous.sourceReference;
+    card.sourceRanges ??= previous.sourceRanges;
+  }
+  for (const mark of normalizedState.marks || []) {
+    const previous = current.state.marks?.find(value => value.id === mark.id);
+    if (!previous) continue;
+    if (previous.relocatedFrom) {
+      if (mark.relocatedFrom && JSON.stringify(mark.relocatedFrom) !== JSON.stringify(previous.relocatedFrom)) return { status: 'conflict' as const };
+      mark.relocatedFrom = previous.relocatedFrom;
+    }
+    if (!mark.sourceRanges && previous.sourceRanges && (mark.sourceText !== previous.sourceText || mark.page !== previous.page)) return { status: 'invalid_reference' as const };
+    mark.sourceRanges ??= previous.sourceRanges;
+  }
+  const references = normalizedState.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
   if (references.length) {
     const snapshot = await getReadingImport(ownerId, id);
     if (!snapshot && normalizedState.syncMode !== 'progress') return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };

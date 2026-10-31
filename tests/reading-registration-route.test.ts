@@ -11,7 +11,7 @@ vi.mock('@libs/reading/imports', () => ({ saveDeviceReadingSnapshot: mocks.saveS
 vi.mock('@libs/reading/versions.server', () => ({ ensureReadingVersion: mocks.version }));
 import { POST } from '../apps/next-app/app/api/reading/documents/route';
 const input = { id: 'a'.repeat(64), fingerprint: 'b'.repeat(64), title: 'Private file', format: 'txt', syncMode: 'progress' };
-const request = (body: unknown) => new Request('http://localhost/api/reading/documents', { method: 'POST', body: JSON.stringify(body) });
+const request = (body: unknown, headers: Record<string, string> = {}) => new Request('http://localhost/api/reading/documents', { method: 'POST', body: JSON.stringify(body), headers });
 beforeEach(() => {
   vi.clearAllMocks(); mocks.loggedIn = true;
   mocks.register.mockResolvedValue({ status: 'ready', document: { id: input.id } });
@@ -27,6 +27,12 @@ describe('explicit sync registration', () => {
     expect((await POST(request({ ...input, snapshot: { content: 'must stay local' } }))).status).toBe(400);
     expect(mocks.register).not.toHaveBeenCalled();
     expect(mocks.saveSnapshot).not.toHaveBeenCalled();
+  });
+  it('rejects an explicitly unsupported reading protocol before parsing or writing', async () => {
+    const response = await POST(request(input, { 'X-Reading-Protocol': '99' }));
+    expect(response.status).toBe(426);
+    expect(await response.json()).toEqual({ code: 'unsupported_protocol', supported: '1' });
+    expect(mocks.register).not.toHaveBeenCalled(); expect(mocks.saveSnapshot).not.toHaveBeenCalled();
   });
   it('registers progress metadata without saving a body snapshot', async () => {
     const response = await POST(request(input));

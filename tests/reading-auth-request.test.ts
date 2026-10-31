@@ -27,6 +27,7 @@ describe('native credential request boundary', () => {
     token = 'new-token';
     await request('/api/reading/books');
     expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('Authorization')).toBe('Bearer new-token');
+    expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('X-Reading-Protocol')).toBe('1');
     expect(fetcher.mock.calls[1][1]?.redirect).toBe('error');
     token = null;
     await request('/api/reading/books');

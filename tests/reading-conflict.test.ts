@@ -26,6 +26,13 @@ describe('explicit keep-both conflict resolution', () => {
     const result = combineReadingConflict(local, remote);
     expect(result.cards).toHaveLength(1); expect(result.marks).toHaveLength(2);
   });
+  it('honors explicit remote deletion markers instead of resurrecting old objects', () => {
+    const local = document(), remote = document();
+    local.state.cards = [card('stale local copy')];
+    remote.state.cards = [];
+    const result = combineReadingConflict(local, remote, [`card:${card().id}`]);
+    expect(result.cards).toEqual([]);
+  });
   it('refuses cross-document, changed-content and backwards-revision merges', () => {
     for (const patch of [{ id: 'other' }, { fingerprint: 'other' }, { format: 'pdf' as const }, { revision: 1 }, { revision: NaN }, { import: { snapshotId: 'a'.repeat(64), modelVersion: 1 as const, parser: { id: 'test', version: '1' } } }]) {
       expect(() => combineReadingConflict(document(), { ...document(), ...patch })).toThrow('incompatible_document');

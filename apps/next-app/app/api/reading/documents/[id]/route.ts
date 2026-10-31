@@ -1,7 +1,7 @@
 import { listWebVersions } from '@libs/reading/web-service.server';
 import { getReadingImport } from '@libs/reading/imports';
 import { z } from 'zod';
-import { getReadingDocument, saveReadingDocument } from '@libs/reading/documents';
+import { getReadingDeletionMarkers, getReadingDocument, saveReadingDocument } from '@libs/reading/documents';
 import { readingStateSchema } from '@libs/reading/session';
 import { readingConfig } from '@libs/reading/session';
 import { readingProtocolStatus } from '@libs/reading/protocol';
@@ -18,7 +18,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (readingProtocolStatus(request.headers.get('x-reading-protocol')) === 'unsupported') return readingJson({ code: 'unsupported_protocol', supported: '1' }, 426);
     const access = await resolve(request, context.params);
     const document = access && await getReadingDocument(access.owner.id, access.id);
-    return document ? readingJson({ document, scope: access!.owner.scope, ...(document.format === 'web' ? { versions: await listWebVersions(access!.owner.id, access!.id) } : {}), ...(new URL(request.url).searchParams.get('snapshot') === '1' ? { snapshot: await getReadingImport(access!.owner.id, access!.id) } : {}) }) : readingJson({ code: 'not_found' }, 404);
+    return document ? readingJson({ document, scope: access!.owner.scope, deletedIds: await getReadingDeletionMarkers(access!.owner.id, access!.id), ...(document.format === 'web' ? { versions: await listWebVersions(access!.owner.id, access!.id) } : {}), ...(new URL(request.url).searchParams.get('snapshot') === '1' ? { snapshot: await getReadingImport(access!.owner.id, access!.id) } : {}) }) : readingJson({ code: 'not_found' }, 404);
   } catch (error) { console.error('reading load failed', error); return readingJson({ code: 'storage_unavailable' }, 503); }
 }
 export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {

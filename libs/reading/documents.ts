@@ -1,6 +1,6 @@
 import { readingConfig, type ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
-import { and, eq, gt, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot, readingSyncOperation } from '@libs/database';
 import { getReadingImport } from './imports';
 import { resolvesReference } from './import-model';
@@ -19,6 +19,11 @@ export async function getReadingDocument(ownerId: string, id: string) {
   if (!row) return null;
   const [snapshot] = await db.select({ snapshotId: readingImportSnapshot.snapshotId, parserId: readingImportSnapshot.parserId, parserVersion: readingImportSnapshot.parserVersion }).from(readingImportSnapshot).where(eq(readingImportSnapshot.documentId, id)).limit(1);
   return { ...present(row), ...(snapshot ? { import: { snapshotId: snapshot.snapshotId, modelVersion: 1 as const, parser: { id: snapshot.parserId, version: snapshot.parserVersion } } } : {}) };
+}
+export async function getReadingDeletionMarkers(ownerId: string, id: string) {
+  const rows = await db.select({ deletedIds: readingSyncOperation.deletedIds }).from(readingSyncOperation)
+    .where(and(eq(readingSyncOperation.ownerId, ownerId), eq(readingSyncOperation.documentId, id))).orderBy(desc(readingSyncOperation.revision)).limit(20);
+  return [...new Set(rows.flatMap(row => Array.isArray(row.deletedIds) ? row.deletedIds.map(String) : []))];
 }
 export async function findReadingDocumentByFingerprint(ownerId: string, fingerprint: string, format: ReadingFormat) {
   const [row] = await db.select().from(readingDocument).where(and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.fingerprint, fingerprint), eq(readingDocument.format, format), isNull(readingDocument.deletedAt))).limit(1);

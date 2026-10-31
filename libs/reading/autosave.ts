@@ -145,9 +145,9 @@ export class ReadingAutosave {
       if (this.disposed || this.status !== 'conflict') return;
       if (response.status === 404 || response.status === 410) { this.retainLocally(); return; }
       if (!response.ok) throw new Error('remote_unavailable');
-      const { document } = await response.json() as { document: ReadingDocument };
+      const { document, deletedIds } = await response.json() as { document: ReadingDocument; deletedIds?: string[] };
       if (this.disposed || this.status !== 'conflict') return;
-      const state = combineReadingConflict(this.document, document);
+      const state = combineReadingConflict(this.document, document, deletedIds);
       this.document = { ...this.document, revision: document.revision, state };
       this.pending = true;
       this.status = 'pending';

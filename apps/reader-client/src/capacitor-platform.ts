@@ -24,8 +24,9 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     const result = parseReadingAuthCallback(detail.url, pendingState);
     if (result) {
       pendingState = null;
-      void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential });
-      for (const listener of authListeners) listener(result.credential);
+      void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential }).then(() => {
+        for (const listener of authListeners) listener(result.credential);
+      }).catch(() => { /* A failed secure write must not establish a session. */ });
       return;
     }
     try {

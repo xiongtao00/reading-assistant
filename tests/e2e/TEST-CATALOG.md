@@ -1475,6 +1475,13 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
 # Reading Assistant platform acceptance scenarios
 
+### Native authentication implementation audit (2026-10-31)
+
+- Browser authorization preserves state and the PKCE challenge through sign-in. Callback contains a 60-second authorization code, not an API credential.
+- SQLite test uses the production code-store adapter: eight concurrent redemption callers produce one success; wrong verifier preserves the code; expiry rejects redemption. PostgreSQL/D1 and cross-process contention remain unverified.
+- The standalone host has native login/logout controls, server-verified account identity, exact-origin remote API routing, and Keychain identity binding for network-failure-only local restoration. These code paths have unit/type/build coverage; real native login and offline-account cold start remain unverified.
+- Latest full unit run: 323 tests in 49 files pass. Unit, SQLite and build results do not replace native E2E or browser visual verification.
+
 Results backup acceptance: an account can download cards, marks and progress
 without cloud requests; after reopening the matching original, the same account
 can restore the backup locally. Restore rejects another account, different

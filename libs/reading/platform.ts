@@ -1,0 +1,33 @@
+/** Platform capabilities consumed by the shared reader shell.
+ * Native hosts implement these adapters; the web host can provide browser fallbacks.
+ */
+export type ReadingFileSource = {
+  name: string;
+  type: string;
+  size: number;
+  bytes: Blob;
+};
+
+export interface ReadingPlatform {
+  openFile(): Promise<ReadingFileSource | null>;
+  shareFile?(file: ReadingFileSource): Promise<void>;
+  openExternalLogin?(returnUrl: string): Promise<void>;
+  saveCredential?(key: string, value: string): Promise<void>;
+  loadCredential?(key: string): Promise<string | null>;
+  removeCredential?(key: string): Promise<void>;
+}
+
+export const browserReadingPlatform: ReadingPlatform = {
+  async openFile() {
+    if (typeof document === 'undefined') return null;
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.onchange = () => {
+        const file = input.files?.[0];
+        resolve(file ? { name: file.name, type: file.type, size: file.size, bytes: file } : null);
+      };
+      input.click();
+    });
+  },
+};

@@ -1,6 +1,6 @@
 import type { ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot } from '@libs/database';
 import { getReadingImport } from './imports';
 import { resolvesReference } from './import-model';
@@ -9,7 +9,7 @@ import { emptyReadingState, readingStateSchema, type ReadingDocument, type Readi
 export const fileFingerprint = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 export const documentId = (ownerId: string, fingerprint: string, format?: ReadingFormat) =>
   createHash('sha256').update(`${ownerId}\0${format === 'markdown' || format === 'txt' || format === 'docx' || format === 'web' ? `${format}\0` : ''}${fingerprint}`).digest('hex');
-const owned = (ownerId: string, id: string) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id));
+const owned = (ownerId: string, id: string, includeDeleted = false) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id), ...(includeDeleted ? [] : [isNull(readingDocument.deletedAt)]));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
   const state = readingStateSchema.parse(row.state);
   return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state };
@@ -60,5 +60,16 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
 }
 export async function listReadingDocuments(ownerId: string) {
   const rows = await db.select().from(readingDocument).where(eq(readingDocument.ownerId, ownerId));
-  return rows.map(present);
+  return rows.filter(row => !row.deletedAt).map(present);
+}
+
+export async function trashReadingDocument(ownerId: string, id: string, now = new Date()) {
+  const purgeAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const [row] = await db.update(readingDocument).set({ deletedAt: now, purgeAt, updatedAt: now }).where(owned(ownerId, id)).returning({ id: readingDocument.id });
+  return Boolean(row);
+}
+
+export async function restoreReadingDocument(ownerId: string, id: string, now = new Date()) {
+  const [row] = await db.update(readingDocument).set({ deletedAt: null, purgeAt: null, updatedAt: now }).where(owned(ownerId, id, true)).returning({ id: readingDocument.id });
+  return Boolean(row);
 }

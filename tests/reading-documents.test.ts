@@ -4,7 +4,7 @@ vi.mock('@libs/database', async () => {
   const { drizzle } = await import('drizzle-orm/better-sqlite3');
   const tables = await import('../libs/database/schema/sqlite/reading');
   const sqlite = new Database(':memory:');
-  sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, sync_mode TEXT NOT NULL DEFAULT 'local', revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, sync_mode TEXT NOT NULL DEFAULT 'local', deleted_at INTEGER, purge_at INTEGER, revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE reading_import_snapshot (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, snapshot_id TEXT NOT NULL, parser_id TEXT NOT NULL, parser_version TEXT NOT NULL, model_version INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE reading_web_page (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, url TEXT NOT NULL, fetched_at TEXT NOT NULL, checked_at TEXT NOT NULL);
     CREATE TABLE reading_web_image (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES reading_document(id) ON DELETE CASCADE, path TEXT NOT NULL, media_type TEXT NOT NULL, data TEXT NOT NULL);
@@ -12,13 +12,22 @@ vi.mock('@libs/database', async () => {
   return { db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
 import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
-import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument } from '../libs/reading/documents';
+import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
 const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
 beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
+  it('moves documents to a 30-day trash window and restores them without losing state', async () => {
+    const document = await openReadingDocument('user:trash', fingerprint, 'trash.pdf', 'pdf');
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    expect(await trashReadingDocument('user:trash', document.id, now)).toBe(true);
+    expect(await getReadingDocument('user:trash', document.id)).toBeNull();
+    expect(await listReadingDocuments('user:trash')).toHaveLength(0);
+    expect(await restoreReadingDocument('user:trash', document.id, now)).toBe(true);
+    expect((await getReadingDocument('user:trash', document.id))?.id).toBe(document.id);
+  });
   it('recognizes identical content under a different name and separates same-name content', async () => {
     const first = await openReadingDocument('guest:one', fingerprint, 'first.pdf', 'pdf');
     const renamed = await openReadingDocument('guest:one', fingerprint, 'renamed.pdf', 'pdf');

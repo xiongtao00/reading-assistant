@@ -9,6 +9,7 @@ export const readingDocument = sqliteTable("reading_document", {
   id: text("id").primaryKey(), ownerId: text("owner_id").notNull(),
   fingerprint: text("fingerprint").notNull(), title: text("title").notNull(), format: text("format").notNull(),
   state: text("state", { mode: "json" }).notNull(), syncMode: text("sync_mode").notNull().default("local"), revision: integer("revision").notNull().default(0),
+  deletedAt: integer("deleted_at", { mode: "timestamp" }), purgeAt: integer("purge_at", { mode: "timestamp" }),
   createdAt: integer("created_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
   updatedAt: integer("updated_at", { mode: "timestamp" }).notNull().$defaultFn(() => new Date()),
 });

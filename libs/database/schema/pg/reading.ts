@@ -9,6 +9,7 @@ export const readingDocument = pgTable("reading_document", {
   id: text("id").primaryKey(), ownerId: text("owner_id").notNull(),
   fingerprint: text("fingerprint").notNull(), title: text("title").notNull(), format: text("format").notNull(),
   state: jsonb("state").notNull(), syncMode: text("sync_mode").notNull().default("local"), revision: integer("revision").notNull().default(0),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }), purgeAt: timestamp("purge_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

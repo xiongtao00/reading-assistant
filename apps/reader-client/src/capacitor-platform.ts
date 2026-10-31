@@ -14,6 +14,7 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
   let pendingState: string | null = null;
   const authListeners = new Set<(credential: string) => void>();
   const sharedLinkListeners = new Set<(url: string) => void>();
+  const sharedFileListeners = new Set<(file: ReadingFileSource) => void>();
   const handleAuthCallback = (event: Event) => {
     const detail = (event as CustomEvent<{ url?: string }>).detail;
     if (!detail?.url) return;
@@ -26,6 +27,22 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     }
     try {
       const shared = new URL(detail.url);
+      const sharedFile = shared.searchParams.get('file');
+      if (shared.protocol === 'readingassistant:' && shared.hostname === 'share' && shared.pathname === '/' && sharedFile?.startsWith('file://')) {
+        void (async () => {
+          try {
+            const response = await fetch(Capacitor.convertFileSrc(sharedFile));
+            if (!response.ok) return;
+            const blob = await response.blob();
+            if (blob.size > 50 * 1024 * 1024) return;
+            const name = shared.searchParams.get('name') || 'shared-file';
+            const type = shared.searchParams.get('type') || blob.type || 'application/octet-stream';
+            const file = { name, type, size: blob.size, bytes: blob };
+            for (const listener of sharedFileListeners) listener(file);
+          } catch { /* Ignore inaccessible or malformed shared files. */ }
+        })();
+        return;
+      }
       if (shared.protocol === 'https:' || shared.protocol === 'http:') for (const listener of sharedLinkListeners) listener(shared.href);
     } catch { /* Ignore non-URL deep links. */ }
   };
@@ -69,6 +86,10 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     onSharedLink(listener) {
       sharedLinkListeners.add(listener);
       return () => sharedLinkListeners.delete(listener);
+    },
+    onSharedFile(listener) {
+      sharedFileListeners.add(listener);
+      return () => sharedFileListeners.delete(listener);
     },
     async saveCredential(key: string, value: string) { await SecureCredentials.save({ key, value }); },
     async loadCredential(key: string) { return (await SecureCredentials.load({ key })).value || null; },

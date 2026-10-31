@@ -16,6 +16,8 @@ export interface ReadingPlatform {
   onAuthCallback?(listener: (credential: string) => void): () => void;
   /** Subscribe to an incoming shared HTTP(S) URL from the native share sheet. */
   onSharedLink?(listener: (url: string) => void): () => void;
+  /** Subscribe to a local file handed off by a native share extension. */
+  onSharedFile?(listener: (file: ReadingFileSource) => void): () => void;
   saveCredential?(key: string, value: string): Promise<void>;
   loadCredential?(key: string): Promise<string | null>;
   removeCredential?(key: string): Promise<void>;

@@ -4,6 +4,7 @@ import { ReadingAutosave, type ReadingView } from './autosave';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
 import { readingConfig, readingFormat } from './session';
+import type { ReadingSyncMode } from '../../config/reading';
 import type { CachedReadingResource } from './file-cache';
 import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
@@ -375,6 +376,11 @@ export class ReadingWorkspace {
       file.session.update({ ...file.session.document.state, cards: [...file.session.document.state.cards, ...cards] }, true);
     } catch { if (valid()) file.view.error = 'generateFailed'; }
     finally { if (valid()) { file.view.generating = false; this.emit(); } }
+  }
+  setSyncMode(mode: ReadingSyncMode) {
+    const file = this.active;
+    if (!file || file.view.scope !== 'account') return;
+    file.session.update({ ...file.session.document.state, syncMode: mode }, true);
   }
   async close(id = this.activeId) {
     if (!id) return;

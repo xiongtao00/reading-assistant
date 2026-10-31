@@ -11,6 +11,7 @@ import './styles.css';
 import { setReadingPlatform } from '@libs/reading/platform';
 import { createCapacitorPlatform } from './capacitor-platform';
 import { createReadingAuthFetch, createReadingRemoteFetch } from '@libs/reading/auth-request';
+import { parseNativeReadingIdentity, resolveNativeReadingAccount } from '@libs/reading/native-account';
 
 const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
 if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
@@ -29,6 +30,7 @@ function ReaderApplication() {
   useEffect(() => {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
+    let securePlatform: ReadingPlatform | null = null;
     const previousFetch = window.fetch;
     const checkAccount = async (value: string | null) => {
       const current = ++generation.current;
@@ -37,11 +39,14 @@ function ReaderApplication() {
       setSessionPending(true);
       try {
         if (!value) return;
-        const response = await window.fetch('/api/reading/account', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error('account_unavailable');
-        const data = await response.json() as { accountId?: string };
-        if (!data.accountId || typeof data.accountId !== 'string') throw new Error('invalid_account');
-        if (!disposed && current === generation.current) { setAccountId(data.accountId); setAuthError(false); }
+        const origin = apiOrigin || location.origin;
+        const raw = await securePlatform?.loadCredential?.('mobile-reading-identity') || null;
+        const offline = parseNativeReadingIdentity(raw, value, origin);
+        const data = await resolveNativeReadingAccount(window.fetch, offline);
+        if (!disposed && current === generation.current) {
+          if (!data.offline) await securePlatform?.saveCredential?.('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: value, apiOrigin: origin }));
+          if (!disposed && current === generation.current) { setAccountId(data.accountId); setAuthError(false); }
+        }
       } catch {
         if (!disposed && current === generation.current) { credential.current = null; setAuthError(true); }
       } finally {
@@ -51,6 +56,7 @@ function ReaderApplication() {
     void createCapacitorPlatform().then(async platform => {
       if (disposed || !platform) { if (!disposed) setSessionPending(false); return; }
       setReadingPlatform(platform);
+      securePlatform = platform;
       setNative(platform);
       window.fetch = apiOrigin
         ? createReadingRemoteFetch(previousFetch.bind(window), location.href, apiOrigin, () => credential.current)
@@ -79,7 +85,10 @@ function ReaderApplication() {
     credential.current = null;
     setAccountId(undefined);
     setSessionPending(false);
-    try { await native?.removeCredential?.('mobile-reading-credential'); }
+    try {
+      await native?.removeCredential?.('mobile-reading-credential');
+      await native?.removeCredential?.('mobile-reading-identity');
+    }
     catch { setAuthError(true); }
   }
   return <>

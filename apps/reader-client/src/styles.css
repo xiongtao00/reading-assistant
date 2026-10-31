@@ -4,3 +4,5 @@ button, input, textarea, select { font: inherit; }
 .simple-reader { min-height: 100dvh; }
 .simple-header { padding-top: env(safe-area-inset-top); height: calc(58px + env(safe-area-inset-top)); flex-basis: calc(58px + env(safe-area-inset-top)); }
 .reading-file-bar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+.native-account-bar { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)); background: var(--background, #fff); color: var(--foreground, #222); border-bottom: 1px solid var(--border, #ddd); }
+.native-account-bar + .simple-reader { min-height: calc(100dvh - 44px); height: calc(100dvh - 44px); }

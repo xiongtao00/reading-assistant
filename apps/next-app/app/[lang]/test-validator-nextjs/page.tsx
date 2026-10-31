@@ -13,14 +13,15 @@ import type { z } from 'zod';
 
 export default function ValidatorTestPage() {
   const { t, tWithParams } = useTranslation();
-  
+
   // 创建国际化验证器
   const { loginFormSchema, phoneLoginSchema, forgetPasswordSchema } = createValidators(tWithParams);
-  
-  type LoginFormData = z.infer<typeof loginFormSchema>;
+
+  type LoginFormInput = z.input<typeof loginFormSchema>;
+  type LoginFormData = z.output<typeof loginFormSchema>;
   type PhoneFormData = z.infer<typeof phoneLoginSchema>;
   type ForgetPasswordFormData = z.infer<typeof forgetPasswordSchema>;
-  
+
   const [testResults, setTestResults] = useState<string[]>([]);
 
   // 登录表单
@@ -28,7 +29,7 @@ export default function ValidatorTestPage() {
     register: registerLogin,
     handleSubmit: handleSubmitLogin,
     formState: { errors: loginErrors }
-  } = useForm<LoginFormData>({
+  } = useForm<LoginFormInput, unknown, LoginFormData>({
     resolver: zodResolver(loginFormSchema),
     mode: 'onBlur'
   });
@@ -68,7 +69,7 @@ export default function ValidatorTestPage() {
   return (
     <div className="container mx-auto p-8 space-y-6">
       <h1 className="text-3xl font-bold">Next.js 验证器测试</h1>
-      
+
       {/* 翻译函数直接测试 */}
       <Card>
         <CardHeader>
@@ -197,8 +198,8 @@ export default function ValidatorTestPage() {
                 <li key={index} className="text-green-600">{result}</li>
               ))}
             </ul>
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={() => setTestResults([])}
               className="mt-4"
             >
@@ -209,4 +210,4 @@ export default function ValidatorTestPage() {
       )}
     </div>
   );
-} 
+}

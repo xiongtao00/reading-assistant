@@ -29,17 +29,18 @@ export function LoginForm({
   const [showResendDialog, setShowResendDialog] = useState(false); // 控制重发弹窗显示
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileKey, setTurnstileKey] = useState(0); // 用于强制重新渲染 Turnstile
-  
+
   // 创建国际化验证器
   const { loginFormSchema } = createValidators(tWithParams);
-  
-  type FormData = z.infer<typeof loginFormSchema>;
+
+  type FormInput = z.input<typeof loginFormSchema>;
+  type FormData = z.output<typeof loginFormSchema>;
 
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting }
-  } = useForm<FormData>({
+  } = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(loginFormSchema),
     defaultValues: {
       email: '',
@@ -64,7 +65,7 @@ export function LoginForm({
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get('returnTo');
     const callbackURL = returnTo || `/${locale}`;
-    
+
     const { error } = await authClientReact.signIn.email({
       email: data.email,
       password: data.password,
@@ -101,19 +102,19 @@ export function LoginForm({
 
   return (
     <div className={cn("flex flex-col gap-4", className)} {...props}>
-      <FormError 
-        message={errorMessage} 
+      <FormError
+        message={errorMessage}
         code={errorCode}
         userEmail={userEmail}
         onResendClick={() => setShowResendDialog(true)}
       />
-      
+
       <ResendVerificationDialog
         isOpen={showResendDialog}
         onClose={() => setShowResendDialog(false)}
         email={userEmail}
       />
-      
+
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
         <div className="grid gap-6">
           <div className="grid gap-2">
@@ -181,9 +182,9 @@ export function LoginForm({
               {t.auth.signin.rememberMe}
             </label>
           </div>
-          <Button 
-            type="submit" 
-            className="w-full" 
+          <Button
+            type="submit"
+            className="w-full"
             disabled={loading || isSubmitting || (config.captcha.enabled && !turnstileToken)}
           >
             {loading ? t.auth.signin.submitting : t.auth.signin.submit}

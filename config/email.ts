@@ -7,7 +7,11 @@ export const emailConfig = {
   /**
    * Default Email Provider
    */
-  defaultProvider: 'resend',
+  get defaultProvider() {
+    const explicit = process.env.EMAIL_PROVIDER;
+    if (explicit === 'resend' || explicit === 'cloudflare') return explicit;
+    return process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN ? 'cloudflare' : 'resend';
+  },
 
   /**
    * Default Sender Email

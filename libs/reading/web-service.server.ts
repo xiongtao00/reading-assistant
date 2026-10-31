@@ -67,14 +67,12 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
     }
     const url = normalizeWebUrl(previous?.source.kind === 'web' ? previous.source.url : completeWebUrl(input.url || ''));
     if (!previous) {
-      // Opening an already imported URL uses its latest stored version. Only explicit refetch contacts the site.
+      // A URL opens the live source. Stored content is used only for version comparison
+      // and missing-image recovery; historical versions have a separate GET entry point.
       const [latest] = await db.select({ id: readingDocument.id }).from(readingWebPage)
         .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
         .where(and(eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt), eq(readingWebPage.url, url))).orderBy(desc(readingWebPage.checkedAt)).limit(1);
-      if (latest) {
-        const document = await getReadingDocument(ownerId, latest.id), snapshot = await getReadingImport(ownerId, latest.id);
-        if (document && snapshot) return { document, snapshot, versions: await listWebVersions(ownerId, latest.id), cached: true, unchanged: undefined };
-      }
+      if (latest) previous = await getReadingImport(ownerId, latest.id);
     }
     const deadline = AbortSignal.timeout(readingConfig.web.totalTimeoutMs);
     const signal = externalSignal ? AbortSignal.any([deadline, externalSignal]) : deadline;

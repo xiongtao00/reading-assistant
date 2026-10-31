@@ -50,7 +50,7 @@ export async function openReadingDocument(ownerId: string, fingerprint: string, 
   const id = documentId(ownerId, fingerprint, format);
   const existing = await getReadingDocument(ownerId, id);
   if (existing) return existing;
-  const state = { ...emptyReadingState(), syncMode: readingConfig.defaultSyncMode as 'local' | 'progress' | 'full' };
+  const state = { ...emptyReadingState(), syncMode: format === 'web' ? readingConfig.defaultWebSyncMode : readingConfig.defaultSyncMode };
   // A filename alone cannot prove file identity. Legacy records require explicit
   // local import so different documents with the same name never inherit cards.
   readingStateSchema.parse(state);
@@ -65,10 +65,10 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
     return document ? { status: 'local' as const, document } : { status: 'missing' as const };
   }
   const references = state.cards.flatMap(card => card.sourceReference ? [card.sourceReference] : []);
-  if (references.length && normalizedState.syncMode !== 'progress') {
+  if (references.length) {
     const snapshot = await getReadingImport(ownerId, id);
-    if (!snapshot) return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };
-    if (references.some(reference => !resolvesReference(snapshot, reference))) return { status: 'invalid_reference' as const };
+    if (!snapshot && normalizedState.syncMode !== 'progress') return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };
+    if (snapshot && references.some(reference => !resolvesReference(snapshot, reference))) return { status: 'invalid_reference' as const };
   }
   const [row] = await db.update(readingDocument).set({ state: normalizedState, syncMode: normalizedState.syncMode || 'local', revision: revision + 1, updatedAt: new Date() })
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();

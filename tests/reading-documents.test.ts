@@ -190,7 +190,18 @@ import { importWebPage, getWebImage, listWebVersions } from '../libs/reading/web
 import { readingWebHtml } from './e2e/fixtures/reading-web';
 import { docxPicture } from './e2e/fixtures/reading-docx';
 describe('immutable web versions and resources', () => {
-  it('persists article/images, reopens without fetching, reuses unchanged content and keeps old answers on refetch', async () => {
+  it('defaults account web results to cloud sync while keeping local file defaults local', async () => {
+    const fetcher = vi.fn(async (url: string) => ({ bytes: url.endsWith('.png') ? docxPicture : new TextEncoder().encode(readingWebHtml()), contentType: url.endsWith('.png') ? 'image/png' : 'text/html', url }));
+    const imported = await importWebPage('user:web-default', { url: 'https://articles.test/default-sync' }, fetcher);
+    expect(imported.document.state.syncMode).toBe('progress');
+    const state = { ...imported.document.state, currentPage: 2, cards: [card()] };
+    expect((await saveReadingDocument('user:web-default', imported.document.id, 0, state)).status).toBe('saved');
+    expect((await getReadingDocument('user:web-default', imported.document.id))?.state).toEqual(state);
+    const local = await openReadingDocument('user:web-default', fingerprint, 'local.txt', 'txt');
+    expect(local.state.syncMode).toBe('local');
+    expect((await saveReadingDocument('user:web-default', local.id, 0, { ...local.state, currentPage: 2 })).status).toBe('local');
+  });
+  it('refetches URL opens, reuses unchanged content and keeps old answers bound to history', async () => {
     let version = 1, imageFails = false;
     const fetcher = vi.fn(async (url: string) => {
       if (url.endsWith('.png')) { if (imageFails) throw new Error('Image unavailable'); return { bytes: docxPicture, contentType: 'image/png', url }; }
@@ -204,13 +215,13 @@ describe('immutable web versions and resources', () => {
     await saveReadingDocument('guest:one', first.document.id, 0, { ...emptyReadingState(), cards: [c] });
     const requests = fetcher.mock.calls.length;
     const reopened = await importWebPage('guest:one', { url: 'https://articles.test/story' }, fetcher);
-    expect(reopened.document.id).toBe(first.document.id); expect(reopened.unchanged).toBeUndefined(); expect(reopened).toHaveProperty('cached', true);
-    expect(fetcher).toHaveBeenCalledTimes(requests);
+    expect(reopened.document.id).toBe(first.document.id); expect(reopened.unchanged).toBe(true);
+    expect(fetcher.mock.calls.length).toBeGreaterThan(requests);
     imageFails = true;
     const unchanged = await importWebPage('guest:one', { documentId: first.document.id }, fetcher);
     expect(unchanged.unchanged).toBe(true); expect(unchanged.snapshot).toEqual(first.snapshot);
     version = 2;
-    const second = await importWebPage('guest:one', { documentId: first.document.id }, fetcher);
+    const second = await importWebPage('guest:one', { url: 'https://articles.test/story' }, fetcher);
     expect(second.document.id).not.toBe(first.document.id); expect(second.document.state.cards).toEqual([]);
     expect(second.snapshot.source).toMatchObject({ previousDocumentId: first.document.id });
     expect((await getReadingDocument('guest:one', first.document.id))?.state.cards[0]).toEqual(c);

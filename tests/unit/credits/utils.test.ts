@@ -107,12 +107,15 @@ describe('Credits Utils', () => {
       const expectedCodes = [
         'ai_chat',
         'ai_image_generation',
+        'ai_video_generation',
         'image_generation',
         'document_processing',
         'purchase',
         'bonus',
         'refund',
-        'adjustment'
+        'adjustment',
+        'referral_signup_bonus',
+        'referral_referrer_bonus'
       ];
       
       const actualCodes = Object.values(TransactionTypeCode);

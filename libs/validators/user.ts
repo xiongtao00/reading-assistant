@@ -31,7 +31,7 @@ export const countryCodes: CountryCode[] = [
 // 简单的辅助函数：获取带翻译的国家列表
 export function getCountriesWithNames(locale: 'en' | 'zh-CN') {
   const t = getTranslation(locale);
-  
+
   return countryCodes.map(country => ({
     ...country,
     name: t.countries[country.nameKey as keyof typeof t.countries]
@@ -42,7 +42,7 @@ export function getCountriesWithNames(locale: 'en' | 'zh-CN') {
 function validatePhoneNumber(phone: string, countryCode: string): boolean {
   const country = countryCodes.find(c => c.code === countryCode);
   if (!country) return false;
-  
+
   // 移除所有非数字字符
   const cleanPhone = phone.replace(/\D/g, '');
   return country.phoneLength.includes(cleanPhone.length);
@@ -64,7 +64,7 @@ export function createValidators(t: TranslationFunction) {
     role: z.enum([userRoles.ADMIN, userRoles.USER]),
     phoneNumber: z.string().nullable().optional(),
     phoneNumberVerified: z.boolean(),
-    banned: z.boolean(),
+    banned: z.boolean().optional().default(false),
     banReason: z.string().nullable().optional(),
   });
 
@@ -94,12 +94,12 @@ export function createValidators(t: TranslationFunction) {
 
   // 扩展的登录表单验证器（包含记住我选项）
   const loginFormSchema = emailSignInSchema.extend({
-    remember: z.boolean(),
+    remember: z.boolean().optional().default(false),
   });
 
   // 手机号注册验证器
   const phoneSignUpSchema = z.object({
-    countryCode: z.string().min(1, t('validators.user.countryCode.required')),
+    countryCode: z.string().min(1, t('validators.user.countryCode.required')).default('+86'),
     phoneNumber: z.string().min(1, t('validators.user.phoneNumber.required')),
     code: z.string().length(6, t('validators.user.verificationCode.invalidLength', { length: 6 })),
   }).refine((data) => validatePhoneNumber(data.phoneNumber, data.countryCode), {
@@ -218,6 +218,6 @@ export const {
     'validators.user.confirmPassword.required': 'Please confirm your password',
     'validators.user.deleteAccount.confirmRequired': 'You must confirm account deletion',
   };
-  
+
   return defaultMessages[key] || key;
-}); 
+});

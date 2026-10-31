@@ -14,7 +14,7 @@ Web 已实现：登录权限边界、共享阅读 API 客户端、本地自动�
 
 共享客户端：阅读工作区、PDF/文字查看器、问答卡片、手势、目录、样式已抽取到 `libs/reading-ui`，由 Next 和独立 Vite 应用 `apps/reader-client` 共用，翻译与会话由宿主注入。独立应用包含 PDF worker、解析器、数学字体和正文渲染代码，不需要 Next 服务器即可打开和恢复本地文件。其公开应用资源使用独立 Service Worker 预缓存，不缓存 API 响应或账号数据；Chromium 已验证断网冷启动恢复 TXT/PDF。此缓存仅适用于独立应用，不能据此宣称 Next 网站已支持离线冷启动。
 
-原生工程：已生成使用 Swift Package Manager 的 Capacitor iPhone/iPad Xcode 工程，Tauri 和 Capacitor 都改为嵌入独立客户端的 `dist`，不再使用 `.next`。iOS/iPadOS 最低版本暂定 18，macOS 暂定 15。独立入口目前是访客模式；原生登录回跳、安全凭据、后端适配、系统分享导入和真实 PDF/输入法仍待实现/验证。已增加 Apple 平台无签名编译工作流，但尚未在 CI 执行。本机缺少完整 Xcode、Rust/Cargo，不能完成原生编译与真机验收；`cap sync ios` 和静态客户端构建已成功。
+原生工程：已生成使用 Swift Package Manager 的 Capacitor iPhone/iPad Xcode 工程，Tauri 和 Capacitor 都改为嵌入独立客户端的 `dist`，不再使用 `.next`。iOS/iPadOS 最低版本暂定 18，macOS 暂定 15。共享客户端现在通过 Capacitor 适配器使用原生文件选择器、系统分享和受校验的系统浏览器登录入口；不把 bearer token 写入 localStorage 或 Preferences。独立入口仍是访客模式，Keychain 安全凭据桥、服务端回跳联调、分享扩展传入文件以及真实 PDF/输入法仍待设备验证。已增加 Apple 平台无签名编译工作流，但尚未在 CI 执行。本机缺少完整 Xcode、Rust/Cargo，不能完成原生编译与真机验收；`cap sync ios` 和静态客户端构建已成功。
 
 网页当前默认成果同步，URL 入口每次重新抓取，内容未变复用版本，变化时保留旧版本。默认 URL 导入只把 URL、抓取时间和检查记录写入云端，结构化正文与图片只在阅读设置中明确勾选保留历史后持久化；当前设备仍可使用本次响应和本地缓存。没有历史快照时通过 URL 或检查记录重新抓取，不能打开历史正文。稳定逻辑文档与内容版本关联、跨设备自动关联及冲突合并仍需要后续开发；版本表、CAS 与本机队列只作为基础。
 

@@ -3,6 +3,7 @@ import type { ReadingDocument, ReadingState } from './session';
 export type ReadingClientOptions = { baseUrl?: string; fetcher?: typeof fetch };
 export type ReadingClientError = Error & { code?: string; status: number };
 export type ReadingCloudEntry = Pick<ReadingDocument, 'id' | 'title' | 'format'> & { downloadable: boolean };
+export type ReadingTrashEntry = Pick<ReadingDocument, 'id' | 'title' | 'format'> & { purgeAt: string };
 
 export function createReadingClient(options: ReadingClientOptions = {}) {
   const fetcher = options.fetcher || fetch;
@@ -19,6 +20,7 @@ export function createReadingClient(options: ReadingClientOptions = {}) {
   return {
     listDocuments: () => request<{ books: ReadingDocument[] }>('/api/reading/books'),
     listCloudDocuments: () => request<{ books: ReadingCloudEntry[] }>('/api/reading/books?summary=1'),
+    listTrashedDocuments: () => request<{ books: ReadingTrashEntry[] }>('/api/reading/books?trash=1'),
     getDocument: (id: string, snapshot = false) => request<{ document: ReadingDocument; snapshot?: unknown }>(`/api/reading/documents/${encodeURIComponent(id)}${snapshot ? '?snapshot=1' : ''}`),
     saveDocument: (id: string, revision: number, state: ReadingState) => request<{ document: ReadingDocument; persisted?: boolean }>(`/api/reading/documents/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, state }) }),
     uploadOriginal: (id: string, file: Blob) => request<{ storageKey: string; size: number }>(`/api/reading/documents/${encodeURIComponent(id)}/file`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),

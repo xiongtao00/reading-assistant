@@ -84,6 +84,11 @@ export async function listReadingDocuments(ownerId: string) {
   return rows.filter(row => !row.deletedAt).map(present);
 }
 
+export async function listTrashedReadingDocuments(ownerId: string, now = new Date()) {
+  return db.select({ id: readingDocument.id, title: readingDocument.title, format: readingDocument.format, purgeAt: readingDocument.purgeAt })
+    .from(readingDocument).where(and(eq(readingDocument.ownerId, ownerId), gt(readingDocument.purgeAt, now)));
+}
+
 export async function trashReadingDocument(ownerId: string, id: string, now = new Date()) {
   const purgeAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
   const [row] = await db.update(readingDocument).set({ deletedAt: now, purgeAt, updatedAt: now }).where(owned(ownerId, id)).returning({ id: readingDocument.id });

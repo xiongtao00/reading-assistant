@@ -12,6 +12,7 @@ import { completeWebUrl } from "@libs/reading/web-url";
 import { AnswerInput } from "@/components/reading/answer-input";
 import { authClientReact } from '@libs/auth/authClient';
 import type { ReadingSyncMode } from '@libs/reading/preferences';
+import { readingBackupMaxBytes } from '@libs/reading/backup';
 import { SelectionMenu } from "@/components/reading/selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = dynamic(() => import("@/components/reading/reading-markdown").then(module => module.ReadingMarkdown));
@@ -30,6 +31,7 @@ export default function Home() {
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [defaultSyncMode, setDefaultSyncMode] = useState<ReadingSyncMode>('local');
   const [settingsError, setSettingsError] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<'backupExported' | 'backupRestored' | 'backupFailed' | null>(null);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
   const webOptionsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (webOptionsId && !webOptionsDialog.current?.open) webOptionsDialog.current?.showModal(); }, [webOptionsId]);
@@ -66,6 +68,7 @@ export default function Home() {
   const errorCode = workspace.error || file?.loadError || pending?.error;
   const error = errorCode ? text[errorCode] : '';
   const fileId = file?.id;
+  useEffect(() => { setBackupStatus(null); }, [fileId]);
   useEffect(() => { setSelectionMenu(null); }, [fileId, loading]);
   function selectText(value: string, page: number, top: number, ranges?: SourceRange[]) {
     if (!fileId) return;
@@ -84,7 +87,7 @@ export default function Home() {
     if (sessionPending) return;
     setWorkspace(emptyWorkspace());
     const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId, accountId }); manager.current = controller;
-    settingsDialog.current?.close(); setSettingsError(false); setDefaultSyncMode(controller.defaultSyncMode);
+    settingsDialog.current?.close(); setSettingsError(false); setBackupStatus(null); setDefaultSyncMode(controller.defaultSyncMode);
     void controller.restore();
     const flush = () => { void controller.flushAll(); };
     const leave = (event: BeforeUnloadEvent) => {
@@ -131,7 +134,7 @@ export default function Home() {
       {accountId && <button type="button" className="upload-button reading-icon-action" aria-label={text.readingSettings} title={text.readingSettings} onClick={() => settingsDialog.current?.showModal()}><Settings size={16}/></button>}
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
-    {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
+    {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onTrash={id => { void manager.current?.setSyncMode('local', id); }} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
     <dialog className="reading-web-dialog" ref={settingsDialog} aria-labelledby="reading-settings-title">
       <div><h2 id="reading-settings-title">{text.readingSettings}</h2>
         <label htmlFor="reading-default-sync">{text.defaultFileSync}</label>
@@ -141,6 +144,29 @@ export default function Home() {
         }}><option value="local">{text.syncLocal}</option><option value="progress">{text.syncProgress}</option><option value="full">{text.syncFull}</option></select>
         <p>{text.defaultFileSyncHint}</p>
         {settingsError && <p role="alert">{text.cacheUnavailable}</p>}
+        {file?.scope === 'account' && <div>
+          <p>{text.readingBackupHint}</p>
+          <button type="button" disabled={loading} onClick={() => {
+            try {
+              const backup = manager.current!.exportActiveBackup();
+              const url = URL.createObjectURL(new Blob([backup], { type: 'application/json' }));
+              const link = document.createElement('a'); link.href = url; link.download = `${file.name}.reading-backup.json`;
+              document.body.append(link); link.click(); link.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 1000); setBackupStatus('backupExported');
+            } catch { setBackupStatus('backupFailed'); }
+          }}>{text.exportReadingBackup}</button>
+          <label>{text.restoreReadingBackup}<input aria-label={text.restoreReadingBackup} type="file" accept="application/json,.json" disabled={loading} onChange={async event => {
+            const backup = event.target.files?.[0]; event.target.value = ''; if (!backup) return;
+            const controller = manager.current;
+            try {
+              if (backup.size > readingBackupMaxBytes) throw new Error('backup_too_large');
+              const contents = await backup.text();
+              if (controller !== manager.current) return;
+              controller!.restoreActiveBackup(contents, file.id); setBackupStatus('backupRestored');
+            } catch { setBackupStatus('backupFailed'); }
+          }}/></label>
+          {backupStatus && <p role={backupStatus === 'backupFailed' ? 'alert' : 'status'}>{text[backupStatus]}</p>}
+        </div>}
         <button type="button" onClick={() => settingsDialog.current?.close()}>{text.settingsDone}</button>
       </div>
     </dialog>

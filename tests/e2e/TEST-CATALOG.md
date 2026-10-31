@@ -1475,6 +1475,13 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
 # Reading Assistant platform acceptance scenarios
 
+Results backup acceptance: an account can download cards, marks and progress
+without cloud requests; after reopening the matching original, the same account
+can restore the backup locally. Restore rejects another account, different
+content, unsupported backup versions and conflicting edits. Repeated restore
+does not duplicate results. The UI explains that originals are not included and
+restoring turns off document sync.
+
 Default sync setting acceptance: an authenticated account starts with local-only
 imports; changing the default affects only later imports; an existing document
 retains its per-file choice after reload or reimport. The preference persists on
@@ -1527,3 +1534,9 @@ pending; these browser checks do not establish native readiness.
   the local file available while offline.
 - PDF selection works with touch on iPad/iPhone and mouse/trackpad on macOS;
   text input uses the system keyboard and preserves the current draft.
+
+### Cloud trash and local backup acceptance (2026-10-31)
+
+- Export reading results without original bytes or full body; restore only with the matching original and account. Duplicate identical cards remain single; conflicting cards remain unchanged. Restore disables sync.
+- Cloud deletion requires a separate confirmation, removes the cloud entry, preserves local files and stops this device's sync. Cloud trash lists metadata only, offers restoration within 30 days, and excludes expired/other-account entries.
+- Verified: 267 unit tests, Next typecheck, and 9 focused Chromium scenarios pass (`reading-local-account.spec.ts`, `reading-local-guest.spec.ts`, `reading-cloud.spec.ts`). Native device verification remains outstanding.

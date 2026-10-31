@@ -22,6 +22,11 @@ let snapshot: ReadingImportSnapshot | undefined;
 let delayedAnswer: (() => Promise<Response>) | undefined;
 let delayedQuestion: (() => Promise<Response>) | undefined;
 beforeEach(() => {
+  vi.mocked(cacheReadingFile).mockReset().mockImplementation(async (file, documentId, context = {}) => {
+    const id = crypto.randomUUID();
+    cache.records.set(id, { id, documentId, name: file.name, type: file.type, blob: file, ...context });
+    return id;
+  });
   vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage());
   cache.records.clear(); cache.pointer = { ids: [], activeId: null }; docs = documents(); snapshot = undefined; failSave = null; delayedQuestion = undefined; delayedAnswer = undefined;
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${crypto.randomUUID()}`);
@@ -46,6 +51,28 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('restores a results backup locally without uploading it or duplicating cards', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    await workspace.open([new File(['A private source for backup.'], 'backup.txt')]);
+    workspace.selection('A private source for backup.', 1, 0);
+    const cardId = workspace.createAskCard()!;
+    workspace.updateCard(cardId, { question: 'Preserve this draft' });
+    workspace.toggleMark();
+    await workspace.flushAll();
+    const backup = workspace.exportActiveBackup();
+    workspace.updateState({ cards: [], marks: [] }, true);
+    const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+    workspace.restoreActiveBackup(backup);
+    await workspace.flushAll();
+    expect(view.files[0].reading.document.state.cards[0].question).toBe('Preserve this draft');
+    expect(view.files[0].reading.document.state.marks).toHaveLength(1);
+    workspace.restoreActiveBackup(backup);
+    await workspace.flushAll();
+    expect(view.files[0].reading.document.state.cards).toHaveLength(1);
+    expect(view.files[0].reading.status).toBe('local');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('does not apply a default changed during an import to that in-flight import', async () => {
     workspace.dispose();
     workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });

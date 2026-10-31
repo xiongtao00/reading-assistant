@@ -1,8 +1,13 @@
-import { listReadingDocuments } from '@libs/reading/documents';
+import { listReadingDocuments, listTrashedReadingDocuments } from '@libs/reading/documents';
 import { readingOwner, readingJson, requireReadingAccount } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
 export async function GET(request: Request) {
   try {
+    if (new URL(request.url).searchParams.get('trash') === '1') {
+      const required = await requireReadingAccount(request); if (required) return required;
+      const owner = await readingOwner(request);
+      return readingJson({ books: await listTrashedReadingDocuments(owner.id) });
+    }
     const summary = new URL(request.url).searchParams.get('summary') === '1';
     if (summary) { const required = await requireReadingAccount(request); if (required) return required; }
     const owner = await readingOwner(request);

@@ -7,6 +7,51 @@ test.beforeEach(async ({ page }) => {
   } }));
 });
 
+test('reading results download and restore without cloud requests after local draft loss', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => { if (request.url().includes('/api/reading/')) requests.push(request.url()); });
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'backup.txt', mimeType: 'text/plain', buffer: Buffer.from('A private source passage for backup.') });
+  await expect(page.getByRole('tab', { name: 'backup.txt', exact: true })).toBeVisible();
+  await page.getByTestId('reading-paragraph').first().evaluate(element => {
+    const range = document.createRange(); range.selectNodeContents(element.querySelector('p') || element);
+    const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    element.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await page.getByRole('menuitem', { name: 'Ask', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your question', exact: true }).fill('Back up this private question');
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Reading settings' });
+  const downloaded = page.waitForEvent('download');
+  await settings.getByRole('button', { name: 'Export reading results', exact: true }).click();
+  const download = await downloaded;
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(Buffer.from(chunk));
+  const backup = Buffer.concat(chunks);
+  expect(JSON.parse(backup.toString()).document.state.cards).toHaveLength(1);
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('reading-draft-v1:')) { localStorage.removeItem(key); sessionStorage.removeItem(key); }
+      if (key.startsWith('reading-device-document-v1:')) {
+        const value = JSON.parse(localStorage.getItem(key)!);
+        value.document.state.cards = []; value.document.state.marks = [];
+        localStorage.setItem(key, JSON.stringify(value));
+      }
+    }
+  });
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'backup.txt', exact: true })).toBeVisible();
+  await expect(page.getByTestId('reading-card')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+  await settings.getByLabel('Restore reading results', { exact: true }).setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/json', buffer: backup });
+  await expect(settings.getByRole('status')).toContainText('restored on this device');
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Your question', exact: true })).toHaveValue('Back up this private question');
+  expect(requests).toEqual([]);
+});
+
 test('default sync setting persists and affects future imports without changing existing files', async ({ page }) => {
   const bodies: Record<string, unknown>[] = [];
   await page.route('**/api/reading/documents', async route => {

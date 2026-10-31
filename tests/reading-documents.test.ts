@@ -13,7 +13,7 @@ vi.mock('@libs/database', async () => {
   return { readingDocumentVersion: tables.readingDocumentVersion, db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
 import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
-import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, registerSyncedReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
+import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, registerSyncedReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, listTrashedReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
 import { ensureReadingVersion } from '../libs/reading/versions.server';
@@ -21,6 +21,21 @@ const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
 beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
+  it('lists only recoverable trash metadata for its owner', async () => {
+    const first = await openReadingDocument('user:trash', fingerprint, 'Deleted.txt', 'txt');
+    const other = await openReadingDocument('user:other-trash', fingerprint, 'Other.txt', 'txt');
+    const now = new Date('2026-10-31T00:00:00Z');
+    await trashReadingDocument('user:trash', first.id, now);
+    await trashReadingDocument('user:other-trash', other.id, now);
+    const entries = await listTrashedReadingDocuments('user:trash', now);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: first.id, title: 'Deleted.txt', format: 'txt' });
+    expect(entries[0]).not.toHaveProperty('state');
+    expect(entries[0]).not.toHaveProperty('fingerprint');
+    expect(await listTrashedReadingDocuments('user:trash', new Date('2026-11-30T00:00:00Z'))).toEqual([]);
+    await restoreReadingDocument('user:trash', first.id, now);
+    expect(await listTrashedReadingDocuments('user:trash', now)).toEqual([]);
+  });
   it('registers a device-generated identity only on explicit cloud sync and preserves owner isolation', async () => {
     const input = { id: 'f'.repeat(64), fingerprint, title: 'Device book', format: 'txt' as const, syncMode: 'progress' as const };
     const result = await registerSyncedReadingDocument('user:device', input);

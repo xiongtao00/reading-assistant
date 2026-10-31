@@ -3,6 +3,7 @@ import { referenceFor, type ReadingImportSnapshot, type ReadingWebVersion } from
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { createReadingClient } from './client';
 import { readDefaultReadingSyncMode, saveDefaultReadingSyncMode } from './preferences';
+import { exportReadingBackup, restoreReadingBackup } from './backup';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
 import { emptyReadingState, readingConfig, readingFormat } from './session';
@@ -46,6 +47,20 @@ export class ReadingWorkspace {
     if (!this.options.accountId) return;
     saveDefaultReadingSyncMode(this.options.accountId, mode);
     this.defaultSyncMode = mode;
+  }
+  exportActiveBackup() {
+    const file = this.active;
+    if (!file || file.view.scope !== 'account' || !this.options.accountId) throw new Error('login_required');
+    return exportReadingBackup(file.session.document, this.options.accountId);
+  }
+  restoreActiveBackup(text: string, expectedId = this.activeId) {
+    const file = this.active;
+    if (!file || file.view.id !== expectedId || file.view.scope !== 'account' || !this.options.accountId || this.busy) throw new Error('backup_unavailable');
+    if (file.session.status === 'conflict') throw new Error('backup_conflict');
+    const state = restoreReadingBackup(file.session.document, this.options.accountId, text, file.deviceSnapshot);
+    // Invalidate a pending sync-mode change before restoring private results locally.
+    file.syncGeneration = (file.syncGeneration || 0) + 1;
+    file.session.update(state, true);
   }
   private deviceKey(id: string) { return `reading-device-document-v1:${this.options.accountId}:${id}`; }
   private async localGuestImport(file: File, id?: string) {

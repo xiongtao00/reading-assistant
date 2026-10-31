@@ -3,10 +3,21 @@ import type { NextRequest } from 'next/server';
 import { config as appConfig } from '@config';
 import { localeMiddleware } from './middlewares/localeMiddleware';
 import { authMiddleware } from './middlewares/authMiddleware';
+import { readingNativeCors } from '@libs/reading/native-origin';
 
 export async function middleware(request: NextRequest) {
   const startTime = Date.now();
   const pathname = request.nextUrl.pathname;
+  if (pathname.startsWith('/api/reading/') || pathname === '/api/mobile/auth/exchange') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== request.nextUrl.origin) {
+      const cors = readingNativeCors(request);
+      if (!cors.allowed) return new NextResponse(null, { status: 403, headers: cors.headers });
+      if (request.method === 'OPTIONS') return new NextResponse(null, { status: 204, headers: cors.headers });
+      // Reading routes resolve their own cookie or native bearer account.
+      return NextResponse.next({ headers: cors.headers });
+    }
+  }
 
   // Log middleware execution start
   console.log(`🚀 Middleware start for: ${pathname}`);

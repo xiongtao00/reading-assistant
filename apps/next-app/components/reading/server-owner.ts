@@ -6,6 +6,7 @@ import { resolveMobileSession } from '@libs/auth/mobile-session';
 import { db, session as sessionTable } from '@libs/database';
 import { eq } from 'drizzle-orm';
 import { readingConfig } from '@libs/reading/session';
+import { isReadingNativeOrigin } from '@libs/reading/native-origin';
 
 async function mobileAccount(request: Request) {
   const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -41,6 +42,7 @@ export async function requireReadingAccount(request: Request) {
 }
 export function allowReadingWrite(request: Request) {
   const origin = request.headers.get('origin');
+  if (isReadingNativeOrigin(origin) && /^Bearer\s+\S+$/i.test(request.headers.get('authorization') || '')) return true;
   return request.headers.get('sec-fetch-site') !== 'cross-site' && (!origin || origin === new URL(request.url).origin);
 }
 export function readingJson(value: unknown, status = 200) {

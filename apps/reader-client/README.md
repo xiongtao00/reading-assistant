@@ -28,6 +28,12 @@ accepted. Requests omit browser cookies and never send the native bearer to
 other origins or non-reading endpoints. Public assets and local blob URLs
 remain local. The backend must explicitly allow the native origin through its
 CORS policy; this setting alone does not establish native network connectivity.
+Configure backend `READING_NATIVE_ORIGINS` with exact origins, for example
+`capacitor://localhost,tauri://localhost,http://tauri.localhost`. The middleware
+limits CORS to reading endpoints and the mobile code exchange, rejects unknown
+methods/headers, and does not enable cross-origin cookies. Cross-origin reading
+writes must additionally carry a bearer credential and pass the route's normal
+authentication and ownership checks.
 
 Verified in Chromium: TXT/PDF import and reload, cold reload while offline,
 local original recovery, and no API requests. This does not verify WKWebView,

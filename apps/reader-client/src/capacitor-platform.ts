@@ -9,6 +9,21 @@ const SecureCredentials = registerPlugin<{ save(options: { key: string; value: s
 /** Native adapter. Bearer credentials are intentionally not persisted here. */
 export async function createCapacitorPlatform(): Promise<ReadingPlatform | null> {
   if (!Capacitor.isNativePlatform()) return null;
+  let pendingState: string | null = null;
+  const authListeners = new Set<(credential: string) => void>();
+  const handleAuthCallback = (event: Event) => {
+    const detail = (event as CustomEvent<{ url?: string }>).detail;
+    if (!detail?.url) return;
+    let url: URL;
+    try { url = new URL(detail.url); } catch { return; }
+    if (url.protocol !== 'readingassistant:' || url.hostname !== 'auth' || url.pathname !== '/callback') return;
+    const state = url.searchParams.get('state');
+    const credential = url.searchParams.get('credential');
+    if (!pendingState || !state || state !== pendingState || !credential || credential.length > 4096) return;
+    pendingState = null;
+    for (const listener of authListeners) listener(credential);
+  };
+  window.addEventListener('appUrlOpen', handleAuthCallback);
   return {
     async openFile() {
       const result = await FilePicker.pickFiles({ limit: 1, readData: true, types: ['application/pdf', 'application/epub+zip', 'text/plain', 'text/markdown', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] });
@@ -34,7 +49,13 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     async openExternalLogin(returnUrl: string) {
       const url = new URL(returnUrl);
       if (url.protocol !== 'https:' && url.protocol !== 'readingassistant:') throw new Error('invalid_login_callback');
+      pendingState = url.searchParams.get('state');
+      if (!pendingState) throw new Error('missing_login_state');
       await Browser.open({ url: url.href, presentationStyle: 'popover' });
+    },
+    onAuthCallback(listener) {
+      authListeners.add(listener);
+      return () => authListeners.delete(listener);
     },
     async saveCredential(key: string, value: string) { await SecureCredentials.save({ key, value }); },
     async loadCredential(key: string) { return (await SecureCredentials.load({ key })).value || null; },

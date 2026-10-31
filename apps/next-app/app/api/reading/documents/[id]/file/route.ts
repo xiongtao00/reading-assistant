@@ -27,3 +27,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return readingJson({ code: 'storage_unavailable' }, 503);
   }
 }
+
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+  if (!allowReadingWrite(request)) return readingJson({ code: 'forbidden' }, 403);
+  const loginRequired = await requireReadingAccount(request);
+  if (loginRequired) return loginRequired;
+  const { id } = await context.params;
+  if (!/^[0-9a-f]{64}$/.test(id)) return readingJson({ code: 'not_found' }, 404);
+  try {
+    const owner = await readingOwner(request);
+    const document = await getReadingDocument(owner.id, id);
+    if (!document?.storageKey || document.state.syncMode !== 'full') return readingJson({ code: 'not_found' }, 404);
+    const { storage } = await import('@libs/storage');
+    const signed = await storage.generateSignedUrl({ key: document.storageKey, operation: 'get', expiresIn: 300 });
+    return readingJson({ url: signed.url, expiresAt: signed.expiresAt.toISOString() });
+  } catch (error) {
+    console.error('reading file download failed', error);
+    return readingJson({ code: 'storage_unavailable' }, 503);
+  }
+}

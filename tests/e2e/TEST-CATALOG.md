@@ -1590,6 +1590,11 @@ pending; these browser checks do not establish native readiness.
 
 ### External file version import and citation relocation
 
+- Repeated exact quotations can use validated surrounding text to propose a unique location; short/tied contexts remain unresolved. Every proposed move still requires confirmation.
+- An account reader can review the replacement original and explicitly select a new passage for a card or mark, including PDF. Validate the selection against the replacement snapshot. Never reuse old PDF coordinates.
+- Manual relocation preserves the original result and records its provenance on the new result. Explain that copied answers still refer to the old passage. Cancel, failed persistence, account switch and reopening the preview must not leak selections or Blob URLs.
+- Verified: 374 unit tests, 10 Chromium account/version review scenarios and 5 standalone scenarios; four application typechecks, Next/standalone production builds and iOS resource sync passed. The manual selection screenshots were inspected on desktop and 390px mobile. Native device acceptance remains separate.
+
 - A signed-in reader can explicitly choose a replacement original as a new content version. Ordinary file import remains an independent-document action; matching names never overwrite content.
 - New and old versions retain their own original, immutable snapshot and reading results. Versions share a stable logical document ID, while each content version has its own ID and storage record.
 - Before copying results, show a relocation preview. Unique exact quotations can be selected for migration; repeated/deleted text and all PDF coordinates stay on the old version for review. Never attach an old reference directly to changed content.

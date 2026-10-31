@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { migrateReadingVersion, previewReadingRelocation } from '../libs/reading/content-update';
+import { migrateReadingVersion, previewReadingRelocation, validateManualRelocation } from '../libs/reading/content-update';
 import { createLocalReadingSnapshot, parseLocalReadingFile } from '../libs/reading/import-parser.client';
 import { emptyReadingState, type ReadingDocument, type ReadingCard } from '../libs/reading/session';
 
@@ -17,7 +17,7 @@ const card = (sourceText: string): ReadingCard => ({ id: crypto.randomUUID(), cr
 describe('content version citation relocation', () => {
   it('previews unique, ambiguous and deleted quotations without changing either original', async () => {
     const old = await imported('Unique quotation. Repeated text. Removed text.', 'a'.repeat(64));
-    const next = await imported('New introduction.\n\nUnique quotation. Repeated text. Repeated text.', 'b'.repeat(64));
+    const next = await imported('New introduction.\n\nUnique quotation.\n\nRepeated text. Repeated text.', 'b'.repeat(64));
     old.document.state.cards = [card('Unique quotation.'), card('Repeated text.'), card('Removed text.')];
     const preview = previewReadingRelocation(old.document, old.snapshot, next.snapshot);
     expect(preview.map(item => item.status)).toEqual(['matched', 'ambiguous', 'missing']);
@@ -60,5 +60,46 @@ describe('content version citation relocation', () => {
     const next = await imported('Invented quotation. Original quotation.', 'b'.repeat(64));
     old.document.state.cards = [card('Invented quotation.'), { ...card('Original quotation.'), sourceRanges: [{ page: 1, start: 2, end: 21, text: 'Original quotation.' }] }];
     expect(previewReadingRelocation(old.document, old.snapshot, next.snapshot).map(item => item.status)).toEqual(['missing', 'missing']);
+  });
+  it('uses substantial surrounding context to distinguish an exact repeated quotation', async () => {
+    const old = await imported('The section about migrating birds. A repeated quotation. Their seasonal route stays the same.', 'a'.repeat(64));
+    const next = await imported('A new unrelated section. A repeated quotation. Different surroundings.\n\nThe section about migrating birds. A repeated quotation. Their seasonal route stays the same.', 'b'.repeat(64));
+    old.document.state.cards = [card('A repeated quotation.')];
+    const preview = previewReadingRelocation(old.document, old.snapshot, next.snapshot);
+    expect(preview[0]).toMatchObject({ status: 'matched', method: 'context', ranges: [{ page: 2, text: 'A repeated quotation.' }] });
+    const state = migrateReadingVersion(old.document, old.snapshot, next.document, next.snapshot, [`card:${old.document.state.cards[0].id}`]);
+    expect(state.cards[0].relocatedFrom).toMatchObject({ recordId: old.document.id, resultId: old.document.state.cards[0].id, method: 'context' });
+    const tied = await imported('The section about migrating birds. A repeated quotation. Their seasonal route stays the same.\n\nThe section about migrating birds. A repeated quotation. Their seasonal route stays the same.', 'c'.repeat(64));
+    expect(previewReadingRelocation(old.document, old.snapshot, tied.snapshot)[0].status).toBe('ambiguous');
+  });
+  it('copies a manually selected changed passage with provenance and retains old answers', async () => {
+    const old = await imported('A previous quotation.', 'a'.repeat(64));
+    const next = await imported('Rewritten replacement.', 'b'.repeat(64));
+    old.document.state.cards = [card('A previous quotation.')];
+    const id = `card:${old.document.state.cards[0].id}`;
+    const manual = { id, quote: 'Rewritten replacement.', page: 1, top: 15, ranges: [{ page: 1, start: 0, end: 22, text: 'Rewritten replacement.' }] };
+    const state = migrateReadingVersion(old.document, old.snapshot, next.document, next.snapshot, [id], [manual]);
+    expect(state.cards[0]).toMatchObject({ sourceText: manual.quote, page: 1, top: 15, answer: 'Saved answer', referenceAnswer: 'Reference', relocatedFrom: { recordId: old.document.id, snapshotId: old.snapshot.snapshotId, resultId: old.document.state.cards[0].id, sourceText: 'A previous quotation.', method: 'manual' } });
+    expect(state.cards[0].id).not.toBe(old.document.state.cards[0].id);
+    expect(old.document.state.cards[0].sourceText).toBe('A previous quotation.');
+    expect(() => validateManualRelocation(next.snapshot, { ...manual, quote: 'Invented text' })).toThrow();
+    expect(() => validateManualRelocation(next.snapshot, { ...manual, ranges: [{ ...manual.ranges[0], page: 2 }] })).toThrow();
+    expect(() => migrateReadingVersion(old.document, old.snapshot, next.document, next.snapshot, [id], [manual, manual])).toThrow('invalid_relocation');
+    expect(() => migrateReadingVersion(old.document, old.snapshot, next.document, next.snapshot, ['card:unknown'], [{ ...manual, id: 'card:unknown' }])).toThrow('invalid_relocation');
+  });
+  it('validates PDF selections against their new page text without copying old coordinates', async () => {
+    const old = await imported('Old PDF quotation.', 'a'.repeat(64));
+    const next = await imported('New PDF quotation.', 'b'.repeat(64));
+    old.document.format = next.document.format = 'pdf';
+    if (old.snapshot.source.kind === 'file') old.snapshot.source.format = 'pdf';
+    if (next.snapshot.source.kind === 'file') next.snapshot.source.format = 'pdf';
+    next.snapshot.content.blocks[0].page = 2;
+    old.document.state.cards = [card('Old PDF quotation.')];
+    old.document.state.cards[0].top = 900;
+    const id = `card:${old.document.state.cards[0].id}`;
+    const manual = { id, quote: 'New PDF quotation.', page: 2, top: 45, ranges: [{ page: 2, start: 0, end: 18, text: 'New PDF quotation.' }] };
+    const state = migrateReadingVersion(old.document, old.snapshot, next.document, next.snapshot, [id], [manual]);
+    expect(state.cards[0]).toMatchObject({ page: 2, top: 45, sourceReference: { snapshotId: next.snapshot.snapshotId, locator: { kind: 'page', page: 2, top: 45 } } });
+    expect(() => validateManualRelocation(next.snapshot, { ...manual, page: 1, ranges: [{ ...manual.ranges[0], page: 1 }] })).toThrow('invalid_relocation');
   });
 });

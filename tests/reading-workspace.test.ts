@@ -652,6 +652,47 @@ it('creates a separate local version and retains the previous original, identity
   expect(request).not.toHaveBeenCalled();
 });
 
+it('persists manually relocated cards and marks with provenance while retaining their originals', async () => {
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  await workspace.open([new File(['Previous quotation.'], 'old.txt')]);
+  workspace.selection('Previous quotation.', 1, 8);
+  workspace.createAskCard(); workspace.toggleMark();
+  await workspace.flushAll();
+  const old = structuredClone(view.files[0].reading.document);
+  await workspace.prepareFileVersion(new File(['Replacement quotation.'], 'new.txt'));
+  const previewUrl = view.files[0].versionUpdate!.url;
+  const resultIds = [`card:${old.state.cards[0].id}`, `mark:${old.state.marks![0].id}`];
+  const manual = resultIds.map(id => ({ id, quote: 'Replacement quotation.', page: 1, top: 12, ranges: [{ page: 1, start: 0, end: 22, text: 'Replacement quotation.' }] }));
+  await workspace.confirmFileVersion(resultIds, old.id, manual);
+  const current = view.files.find(file => file.id === view.activeId)!.reading.document;
+  expect(current.state.cards[0]).toMatchObject({ sourceText: 'Replacement quotation.', relocatedFrom: { recordId: old.id, resultId: old.state.cards[0].id, method: 'manual' } });
+  expect(current.state.marks![0]).toMatchObject({ sourceText: 'Replacement quotation.', relocatedFrom: { recordId: old.id, resultId: old.state.marks![0].id, method: 'manual' } });
+  expect(view.files.find(file => file.id === old.id)!.reading.document.state).toEqual(old.state);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(previewUrl);
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  await workspace.restore();
+  expect(view.files.find(file => file.id === current.id)!.reading.document.state).toEqual(current.state);
+});
+
+it('releases replacement preview URLs on replacement, cancel and account disposal', async () => {
+  workspace.dispose();
+  workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+  await workspace.open([new File(['Previous quotation.'], 'old.txt')]);
+  await workspace.prepareFileVersion(new File(['First replacement.'], 'first.txt'));
+  const first = view.files[0].versionUpdate!.url;
+  await workspace.prepareFileVersion(new File(['Second replacement.'], 'second.txt'));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(first);
+  const second = view.files[0].versionUpdate!.url;
+  workspace.cancelFileVersion();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(second);
+  await workspace.prepareFileVersion(new File(['Third replacement.'], 'third.txt'));
+  const third = view.files[0].versionUpdate!.url;
+  workspace.dispose();
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith(third);
+});
+
 it('leaves the source and preview intact when storing the replacement original fails', async () => {
   workspace.dispose();
   workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });

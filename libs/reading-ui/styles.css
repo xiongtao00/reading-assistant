@@ -85,3 +85,12 @@
 .reading-version-item span { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .reading-version-item small { display: block; opacity: .7; margin-top: .25rem; }
 .reading-web-dialog { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.reading-version-dialog:has(.is-selecting) { width: min(1000px, calc(100vw - 32px)); }
+.reading-version-result { border-bottom: 1px solid #d8dfd9; padding-bottom: .75rem; margin-bottom: .75rem; }
+.reading-version-result > button { border: 0; background: transparent; color: #34745a; text-decoration: underline; font-size: .75rem; cursor: pointer; padding: .25rem 0; }
+.reading-version-viewer { display: flex; height: min(52dvh, 560px); min-height: 240px; min-width: 0; overflow: hidden; border: 1px solid #cad8cf; border-radius: 8px; }
+.reading-version-viewer > .text-viewer-shell, .reading-version-viewer > .pdf-viewer-shell { height: 100%; width: 100%; min-width: 0; }
+.reading-version-quote { font-size: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7rem; overflow-y: auto; }
+.reading-relocation-note { margin: .75rem 0; font-size: .75rem; color: #64736b; }
+.reading-relocation-note summary { cursor: pointer; color: #34745a; }
+.reading-relocation-note blockquote { border-left: 2px solid #cad8cf; padding-left: .75rem; margin: .75rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }

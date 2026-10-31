@@ -14,11 +14,13 @@ import { readingBackupMaxBytes } from '@libs/reading/backup';
 import { getReadingPlatform, subscribeReadingPlatform } from '@libs/reading/platform';
 import { readerShortcut } from './reader-shortcuts';
 import { SelectionMenu } from "./selection-menu";
+import { RelocationNote } from './relocation-note';
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = lazy(() => import("./reading-markdown").then(module => ({ default: module.ReadingMarkdown })));
 const ManualQuestionCard = lazy(() => import("./manual-question-card").then(module => ({ default: module.ManualQuestionCard })));
 
 const TextViewer = lazy(() => import("./text-viewer").then(module => ({ default: module.TextViewer })));
+const VersionReview = lazy(() => import('./version-review').then(module => ({ default: module.VersionReview })));
 const CloudLibrary = lazy(() => import('./cloud-library').then(module => ({ default: module.CloudLibrary })));
 
 export function ReadingWorkspaceView({ accountId, sessionPending = false }: { accountId?: string; sessionPending?: boolean }) {
@@ -32,7 +34,6 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const [shareError, setShareError] = useState(false);
   const [backupStatus, setBackupStatus] = useState<'backupExported' | 'backupRestored' | 'backupFailed' | null>(null);
   const [versionError, setVersionError] = useState(false);
-  const [versionSelection, setVersionSelection] = useState<string[]>([]);
   const versionDialog = useRef<HTMLDialogElement>(null);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
   const [preserveWebHistory, setPreserveWebHistory] = useState(false);
@@ -74,7 +75,6 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const versionUpdate = file?.versionUpdate;
   useEffect(() => {
     if (versionUpdate) {
-      setVersionSelection(versionUpdate.items.filter(item => item.status === 'matched').map(item => `${item.kind}:${item.id}`));
       setVersionError(false);
       versionDialog.current?.showModal();
     } else versionDialog.current?.close();
@@ -231,27 +231,12 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
         <button type="button" onClick={() => settingsDialog.current?.close()}>{text.settingsDone}</button>
       </div>
     </dialog>
-    <dialog className="reading-web-dialog" ref={versionDialog} aria-labelledby="reading-version-title" onCancel={() => manager.current?.cancelFileVersion(fileId)}>
-      <h2 id="reading-version-title">{text.fileVersionPreview}</h2>
-      <p>{versionUpdate?.name}</p><p>{text.fileVersionPreviewHint}</p>
-      {!versionUpdate?.items.length && <p>{text.fileVersionNoResults}</p>}
-      {versionUpdate?.items.map(item => {
-        const id = `${item.kind}:${item.id}`;
-        const status = item.status === 'matched' ? text.fileVersionMatched : item.status === 'ambiguous' ? text.fileVersionAmbiguous : item.status === 'pdfReview' ? text.fileVersionPdfReview : text.fileVersionMissing;
-        return <label className="reading-version-item" key={id}>
-          <input type="checkbox" disabled={loading || item.status !== 'matched'} checked={versionSelection.includes(id)} onChange={event => setVersionSelection(previous => event.target.checked ? [...previous, id] : previous.filter(value => value !== id))}/>
-          <span>{item.quote}<small>{status}</small></span>
-        </label>;
-      })}
-      {versionError && <p role="alert">{text.fileVersionFailed}</p>}
-      <div className="reading-web-dialog-actions">
-        <button type="button" disabled={loading} onClick={() => manager.current?.cancelFileVersion(fileId)}>{text.fileVersionCancel}</button>
-        <button type="button" disabled={loading || !versionUpdate} onClick={async () => {
-          const controller = manager.current;
-          try { await controller?.confirmFileVersion(versionSelection, fileId); }
-          catch { if (controller === manager.current) setVersionError(true); }
-        }}>{text.fileVersionConfirm}</button>
-      </div>
+    <dialog className="reading-web-dialog reading-version-dialog" ref={versionDialog} aria-labelledby="reading-version-title" onCancel={() => manager.current?.cancelFileVersion(fileId)}>
+      {versionUpdate && <Suspense fallback={<h2 id="reading-version-title">{text.fileVersionPreview}</h2>}><VersionReview key={versionUpdate.id} update={versionUpdate} loading={loading} error={versionError} onCancel={() => manager.current?.cancelFileVersion(fileId)} onConfirm={async (selected, manual) => {
+        const controller = manager.current;
+        try { await controller?.confirmFileVersion(selected, fileId, manual); }
+        catch { if (controller === manager.current) setVersionError(true); }
+      }}/></Suspense>}
     </dialog>
     <dialog className="reading-web-dialog" ref={webDialog} aria-labelledby="reading-web-dialog-title">
       <form onSubmit={event => { event.preventDefault();
@@ -356,6 +341,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
             <button className="reference-button icon-action" disabled={loading} aria-label={(isPdf ? text.sourcePage : text.sourceParagraph).replace('{page}', String(card.page))} title={text.sourceText} onClick={() => locateCard(card)}><MapPin size={16}/></button>
           </div>
           {card.showReference && <div className="card-reference quiz-reference-bubble"><div className="reference-label">{text.reference}</div><ReadingMarkdown>{card.referenceAnswer}</ReadingMarkdown></div>}
+          <RelocationNote source={card.relocatedFrom}/>
         </article>)}
       </aside>
     </div>

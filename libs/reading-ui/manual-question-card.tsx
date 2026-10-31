@@ -3,6 +3,7 @@ import { Heart, MapPin, X } from 'lucide-react';
 import { ReadingMarkdown } from './reading-markdown';
 import type { ReadingCard } from '@libs/reading/session';
 import { useTranslation } from './translation';
+import { RelocationNote } from './relocation-note';
 export function ManualQuestionCard({ card, busy, error, onChange, onSubmit, onClose, onFavorite, onSource, onBlur, active }: { card: ReadingCard; busy: boolean; error?: string; onChange: (question: string) => void; onSubmit: () => void; onClose: () => void; onFavorite: () => void; onSource: () => void; onBlur: () => void; active: boolean }) {
   const { t } = useTranslation(), text = t.readingRecord;
   return <article data-testid="reading-card" data-mode="ask" data-card-id={card.id} id={`question-card-${card.id}`} className={`qa-card manual-question-card${active ? ' card-opening' : ''}`}>
@@ -16,6 +17,7 @@ export function ManualQuestionCard({ card, busy, error, onChange, onSubmit, onCl
         <ReadingMarkdown>{card.referenceAnswer}</ReadingMarkdown>
       </div>
     </div>}
+    <RelocationNote source={card.relocatedFrom}/>
     {error && <p role="alert">{error}</p>}
     <div className="card-actions"><button type="button" className="reference-button icon-action" aria-label={card.favorite ? text.unfavorite : text.favorite} onClick={onFavorite}><Heart size={16} fill={card.favorite ? 'currentColor' : 'none'}/></button><button type="button" className="reference-button icon-action" aria-label={text.sourceText} onClick={onSource}><MapPin size={16}/></button></div>
   </article>;

@@ -12,7 +12,7 @@ import type { CachedReadingResource } from './file-cache';
 import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 import { getReadingPlatform } from './platform';
-import { migrateReadingVersion, previewReadingRelocation, type ReadingRelocation } from './content-update';
+import { migrateReadingVersion, previewReadingRelocation, type ReadingManualRelocation, type ReadingRelocation } from './content-update';
 
 type Scope = 'guest' | 'account';
 export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'loginRequired' | 'syncFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
@@ -20,7 +20,7 @@ export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
   selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'loginRequired' | 'syncFailed' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' | 'loginRequired' }; cacheWarning: boolean; restored: boolean;
   associationCandidate?: ReadingDocument;
-  versionUpdate?: { name: string; items: ReadingRelocation[] };
+  versionUpdate?: { id: string; name: string; format: ReadingDocument['format']; url: string; content: ReadableContent; snapshot: ReadingImportSnapshot; items: ReadingRelocation[] };
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
@@ -88,20 +88,25 @@ export class ReadingWorkspace {
       const document: ReadingDocument = { id, title: replacement.name, fingerprint: parsed.fingerprint, format: parsed.format, revision: 0,
         import: { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser }, state: { ...emptyReadingState(), syncMode: 'local' } };
       source.versionUpdate = { file: replacement, document, snapshot, content: parsed.content };
-      source.view.versionUpdate = { name: replacement.name, items: previewReadingRelocation(previous, source.deviceSnapshot, snapshot) };
+      const items = previewReadingRelocation(previous, source.deviceSnapshot, snapshot);
+      if (source.view.versionUpdate) URL.revokeObjectURL(source.view.versionUpdate.url);
+      source.view.versionUpdate = { id, name: replacement.name, format: parsed.format, url: URL.createObjectURL(replacement), content: parsed.content, snapshot, items };
     } finally { if (this.current(token)) { this.busy = false; this.emit(); } }
   }
   cancelFileVersion(id = this.activeId) {
     const source = id ? this.files.get(id) : undefined;
-    if (source) { delete source.versionUpdate; delete source.view.versionUpdate; this.emit(); }
+    if (source) {
+      if (source.view.versionUpdate) URL.revokeObjectURL(source.view.versionUpdate.url);
+      delete source.versionUpdate; delete source.view.versionUpdate; this.emit();
+    }
   }
-  async confirmFileVersion(selectedIds: string[], expectedId = this.activeId) {
+  async confirmFileVersion(selectedIds: string[], expectedId = this.activeId, manual: ReadingManualRelocation[] = []) {
     const source = this.active, update = source?.versionUpdate;
     if (!source || source.view.id !== expectedId || !update || !source.deviceSnapshot || this.busy || source.view.scope !== 'account' || !this.options.accountId) throw new Error('version_unavailable');
     const token = ++this.operation;
     this.busy = true; this.emit();
     try {
-      const state = migrateReadingVersion(source.session.document, source.deviceSnapshot, update.document, update.snapshot, selectedIds);
+      const state = migrateReadingVersion(source.session.document, source.deviceSnapshot, update.document, update.snapshot, selectedIds, manual);
       const document = { ...update.document, state };
       // Require durable original storage before creating a usable new version.
       const cacheId = await cacheReadingFile(update.file, document.id, { scope: 'account', ownerId: this.options.accountId });
@@ -124,6 +129,7 @@ export class ReadingWorkspace {
       }
       const managed = this.add(document, update.file, 'account', cacheId, false, update.content, update.snapshot);
       this.cachedOrder = nextOrder; this.activeId = managed.view.id;
+      if (source.view.versionUpdate) URL.revokeObjectURL(source.view.versionUpdate.url);
       delete source.versionUpdate; delete source.view.versionUpdate;
     } finally { if (this.current(token)) { this.busy = false; this.emit(); } }
   }
@@ -731,6 +737,7 @@ export class ReadingWorkspace {
       writeCachedWorkspace({ ids: nextOrder, activeId: nextActive ? this.files.get(nextActive)?.cacheId || null : null }, this.options.accountId ? `user:${this.options.accountId}` : this.options.localGuest ? 'guest' : undefined);
       this.cachedOrder = nextOrder; this.activeId = nextActive;
       this.files.delete(id); file.session.dispose(); URL.revokeObjectURL(file.view.url);
+      if (file.view.versionUpdate) URL.revokeObjectURL(file.view.versionUpdate.url);
       if (file.cacheId) void removeCachedFile(file.cacheId).catch(() => {});
     } catch { this.error = 'closeCacheFailed'; }
     finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
@@ -749,7 +756,7 @@ export class ReadingWorkspace {
   }
   dispose() {
     this.disposed = true; this.operation++; this.loadController?.abort(); this.pending.clear();
-    for (const file of this.files.values()) { file.answerController?.abort(); file.session.dispose(); URL.revokeObjectURL(file.view.url); }
+    for (const file of this.files.values()) { file.answerController?.abort(); file.session.dispose(); URL.revokeObjectURL(file.view.url); if (file.view.versionUpdate) URL.revokeObjectURL(file.view.versionUpdate.url); }
     this.files.clear();
   }
 }

@@ -12,6 +12,7 @@ import { AnswerInput } from "./answer-input";
 import type { ReadingSyncMode } from '@libs/reading/preferences';
 import { readingBackupMaxBytes } from '@libs/reading/backup';
 import { subscribeReadingPlatform } from '@libs/reading/platform';
+import { readerShortcut } from './reader-shortcuts';
 import { SelectionMenu } from "./selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = lazy(() => import("./reading-markdown").then(module => ({ default: module.ReadingMarkdown })));
@@ -82,6 +83,21 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const selectionMarked = manualMarks.some(mark => mark.page === file?.selectionPage && mark.sourceText === selectedText && JSON.stringify(mark.sourceRanges) === JSON.stringify(file?.selectedRanges));
   const onPageChange = useCallback((page: number) => { if (fileId) manager.current?.updateState({ currentPage: page }, false, fileId); }, [fileId]);
   const onScaleChange = useCallback((value: number) => { if (fileId) manager.current?.updateState({ scale: value }, false, fileId); }, [fileId]);
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const editing = !!target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
+      const action = readerShortcut(event, editing);
+      if (!action || loading || sessionPending || document.querySelector('dialog[open]')) return;
+      if (action.startsWith('zoom') && !fileId) return;
+      event.preventDefault();
+      if (action === 'open') void manager.current?.openPlatformFile().catch(() => setShareError(true));
+      else if (action === 'openWeb') { setWebUrl(''); webDialog.current?.showModal(); }
+      else onScaleChange(action === 'zoomReset' ? 1.25 : Math.min(2.5, Math.max(.75, scale + (action === 'zoomIn' ? .125 : -.125))));
+    };
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, [loading, sessionPending, fileId, scale, onScaleChange]);
   useEffect(() => {
     if (sessionPending) return;
     setWorkspace(emptyWorkspace());
@@ -270,7 +286,11 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
           {(reading.status === 'error' || reading.status === 'conflict' || reading.status === 'loginRequired') && <p role="alert">{text[reading.status]}</p>}
           {reading.status === 'local' && <p role="status">{text.localOnly}</p>}
           {reading.status === 'error' && <button onClick={() => void manager.current?.retrySave()}>{text.retry}</button>}
-          {reading.status === 'conflict' && <button onClick={() => void manager.current?.reloadRemote()}>{text.reload}</button>}
+          {reading.status === 'conflict' && <>
+            <p>{text.combineConflictHint}</p>
+            <button onClick={() => void manager.current?.combineRemote()}>{text.combineConflict}</button>
+            <button onClick={() => void manager.current?.reloadRemote()}>{text.reload}</button>
+          </>}
           {!reading.localBackupAvailable && <p role="alert">{text.cacheUnavailable}</p>}
         </div>}
         {!selectedText && !cards.length && <div className="selection-empty"><Sparkles size={20}/><p>{text.selectionHint}</p></div>}

@@ -1574,3 +1574,8 @@ pending; these browser checks do not establish native readiness.
 - macOS stores credentials through restricted Keychain commands and receives the registered custom URL scheme. Verify on a built macOS app that the system browser returns to the existing reader window and logout removes the native session.
 - iOS Share Extension accepts HTTP(S) URLs and supported file representations. A cold-start URL waits for the first workspace subscriber. Input queued for an old workspace must not appear after an account switch.
 - Native share-extension activation, Keychain behavior, CORS exchange and system-browser handoff require Apple device/runtime tests. Mocked-plugin and shared login unit tests do not replace them.
+
+### Explicit keep-both conflict resolution (2026-10-31)
+
+- A revision conflict preserves the local draft and offers cloud reload or explicit keep-both results. Explain that keep-both may restore an item deleted on another device.
+- Keep both distinct card/mark edits, deduplicate identical IDs/content, and retain local position/settings. Never combine a different original or incompatible citation snapshot. Save against the freshly fetched revision; another concurrent change must return to conflict without losing the merged draft.

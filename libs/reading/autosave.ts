@@ -1,5 +1,6 @@
 import { readingConfig } from '../../config/reading';
 import { readingStateSchema, type ReadingDocument, type ReadingState } from './session';
+import { combineReadingConflict } from './conflict';
 
 export type SaveStatus = 'saved' | 'local' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
 export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean };
@@ -120,6 +121,24 @@ export class ReadingAutosave {
     if (this.shouldContinue()) await this.flush();
   }
   /** Explicit user choice after a conflict; never silently overwrite another tab. */
+  async combineRemote() {
+    if (!this.writable || this.disposed || this.status !== 'conflict') return;
+    try {
+      const response = await fetch(`/api/reading/documents/${this.document.id}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error('remote_unavailable');
+      const { document } = await response.json() as { document: ReadingDocument };
+      if (this.disposed || this.status !== 'conflict') return;
+      const state = combineReadingConflict(this.document, document);
+      this.document = { ...this.document, revision: document.revision, state };
+      this.pending = true;
+      this.status = 'pending';
+      this.backup(); this.emit();
+      await this.flush();
+    } catch {
+      // A failed merge keeps the draft and the conflict controls available.
+      this.status = 'conflict'; this.emit();
+    }
+  }
   async reloadRemote() {
     const response = await fetch(`/api/reading/documents/${this.document.id}`, { cache: 'no-store' });
     if (!response.ok) { this.status = 'error'; this.emit(); return; }

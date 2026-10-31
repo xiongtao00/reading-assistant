@@ -3,6 +3,8 @@ import type { Locale } from './types'
 export const en: Locale = {
   readingRecord: {
     workspaceTitle: "Reader",
+    combineConflict: "Keep both sets of results",
+    combineConflictHint: "Combine local and cloud cards and marks. Different edits to the same item become two items; items deleted on one device may reappear. Keep this device's reading position and settings. Loading the cloud version instead replaces this draft.",
     webUrl: "Web address",
     webUrlPlaceholder: "example.com/article",
     openWeb: "Open web page",

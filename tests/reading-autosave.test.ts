@@ -10,6 +10,31 @@ const response = (revision: number) => new Response(JSON.stringify({ document: {
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('durable autosave queue', () => {
+  it('keeps both result sets and saves against the freshly fetched revision after explicit conflict resolution', async () => {
+    const mark = { id: crypto.randomUUID(), sourceText: 'local selection', page: 1 };
+    const remote = { ...document(), revision: 5, state: { ...emptyReadingState(), marks: [{ id: crypto.randomUUID(), sourceText: 'remote selection', page: 2 }] } };
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('', { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ document: remote })).mockResolvedValueOnce(response(6));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 8, marks: [mark] });
+    await session.flush(); expect(session.status).toBe('conflict');
+    await session.combineRemote();
+    const payload = JSON.parse(fetch.mock.calls[2][1].body);
+    expect(payload.revision).toBe(5);
+    expect(payload.state.marks.map((value: { sourceText: string }) => value.sourceText)).toEqual(['remote selection', 'local selection']);
+    expect(payload.state.currentPage).toBe(8); expect(session.status).toBe('saved');
+  });
+  it('preserves the conflict draft if remote content does not match', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response('', { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ document: { ...document(), fingerprint: 'changed', revision: 4 } }));
+    vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, currentPage: 8 }); await session.flush();
+    await session.combineRemote();
+    expect(session.status).toBe('conflict'); expect(session.document.state.currentPage).toBe(8);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it('does not restore drafts or accept edits for a read-only guest session', async () => {
     localStorage.setItem('reading-draft-v1:doc-a', JSON.stringify({ baseRevision: 0, state: { ...emptyReadingState(), currentPage: 9 } }));
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);

@@ -82,3 +82,7 @@ seed-data.sql
 
 # Local review artifacts
 code_review/
+
+# Generated Tauri capability schemas and build output
+apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/target/

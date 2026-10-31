@@ -20,3 +20,22 @@ test('bundled reader starts offline and restores original text and PDF without a
   await expect(page.locator('.pdf-pane')).toContainText('restore this private passage offline');
   expect(apiRequests).toEqual([]);
 });
+
+test('reader shortcuts zoom the document and leave input editing untouched', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'shortcuts.txt', mimeType: 'text/plain', buffer: Buffer.from('Keyboard commands control this reading surface.') });
+  await expect(page.getByTestId('reading-paragraph').first()).toBeVisible();
+  const document = page.locator('.text-reader-document');
+  const before = await document.evaluate(element => getComputedStyle(element).zoom);
+  await page.keyboard.press('ControlOrMeta+=');
+  await expect.poll(() => document.evaluate(element => getComputedStyle(element).zoom)).not.toBe(before);
+  await page.keyboard.press('ControlOrMeta+0');
+  await expect.poll(() => document.evaluate(element => getComputedStyle(element).zoom)).toBe(before);
+  await page.keyboard.press('ControlOrMeta+Shift+O');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const address = dialog.getByRole('textbox');
+  await address.fill('https://example.com/article');
+  await address.press('ControlOrMeta+a');
+  await expect(address).toHaveValue('https://example.com/article');
+});

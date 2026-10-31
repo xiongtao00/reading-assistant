@@ -128,3 +128,38 @@ test('progress sync sends metadata and results without the original or snapshot'
   expect(bodies[0].snapshot).toBeUndefined();
   expect(JSON.stringify(bodies)).not.toContain('Do not upload this full original body.');
 });
+
+test('an explicit keep-both conflict choice preserves local and remote marks', async ({ page }) => {
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'conflict.txt', mimeType: 'text/plain', buffer: Buffer.from('Local and remote selections belong to this original.') });
+  await expect(page.getByRole('tab', { name: 'conflict.txt', exact: true })).toBeVisible();
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'local');
+  const remote = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(key => key.startsWith('reading-device-document-v1:'))!;
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    const localMark = { id: crypto.randomUUID(), sourceText: 'Local', page: 1 };
+    const remoteMark = { id: crypto.randomUUID(), sourceText: 'remote', page: 1 };
+    stored.document.state.syncMode = 'progress';
+    localStorage.setItem(key, JSON.stringify(stored));
+    const draftKey = `reading-draft-v1:${stored.document.id}`;
+    const draft = JSON.stringify({ baseRevision: -1, state: { ...stored.document.state, marks: [localMark] } });
+    sessionStorage.setItem(draftKey, draft); localStorage.setItem(draftKey, draft);
+    return { ...stored.document, revision: 5, state: { ...stored.document.state, marks: [remoteMark] } };
+  });
+  let saved: { revision: number; state: { marks: Array<{ sourceText: string }> } } | undefined;
+  await page.route(`**/api/reading/documents/${remote.id}`, async route => {
+    if (route.request().method() === 'GET') await route.fulfill({ json: { document: remote } });
+    else {
+      saved = route.request().postDataJSON();
+      await route.fulfill({ json: { document: { ...remote, revision: 6, state: saved!.state } } });
+    }
+  });
+  await page.reload();
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'conflict');
+  await expect(page.getByText('items deleted on one device may reappear', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep both sets of results', exact: true }).click();
+  await expect(page.getByTestId('reading-save-state')).toHaveAttribute('data-status', 'saved');
+  expect(saved?.revision).toBe(5);
+  expect(saved?.state.marks.map(mark => mark.sourceText)).toEqual(['remote', 'Local']);
+});

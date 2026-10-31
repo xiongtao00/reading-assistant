@@ -627,6 +627,7 @@ export class ReadingWorkspace {
     finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
   }
   retrySave() { return this.active?.session.flush(); }
+  combineRemote() { return this.active?.session.combineRemote(); }
   flushAll() { return Promise.allSettled([...this.files.values()].map(file => file.session.flush())); }
   async reloadRemote() {
     const file = this.active;

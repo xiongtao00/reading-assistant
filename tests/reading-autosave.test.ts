@@ -10,6 +10,43 @@ const response = (revision: number) => new Response(JSON.stringify({ document: {
 beforeEach(() => { vi.useFakeTimers(); vi.stubGlobal('localStorage', storage()); vi.stubGlobal('sessionStorage', storage()); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('durable autosave queue', () => {
+  it('saves local-only edits without sending them and restores after a browser restart', async () => {
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const localDocument = { ...document(), state: { ...emptyReadingState(), syncMode: 'local' as const } };
+    const session = new ReadingAutosave(localDocument, () => {});
+    session.update({ ...session.document.state, currentPage: 7 });
+    await session.flush();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(session.status).toBe('local');
+    expect(session.dirty).toBe(false);
+    vi.stubGlobal('sessionStorage', storage());
+    const restored = new ReadingAutosave(localDocument, () => {});
+    await restored.flush();
+    expect(restored.document.state.currentPage).toBe(7);
+    expect(restored.status).toBe('local');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('retains unsaved local changes when storage is full', async () => {
+    vi.stubGlobal('sessionStorage', { ...storage(), setItem: () => { throw new Error('quota'); } });
+    const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, syncMode: 'local', currentPage: 4 });
+    await session.flush();
+    expect(session.status).toBe('error');
+    expect(session.dirty).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('uploads the retained local state when cloud sync is explicitly enabled', async () => {
+    const fetch = vi.fn().mockResolvedValue(response(1)); vi.stubGlobal('fetch', fetch);
+    const session = new ReadingAutosave(document(), () => {});
+    session.update({ ...session.document.state, syncMode: 'local', currentPage: 8 });
+    await session.flush();
+    session.update({ ...session.document.state, syncMode: 'progress' });
+    await session.flush();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).state).toMatchObject({ syncMode: 'progress', currentPage: 8 });
+    expect(session.status).toBe('saved');
+  });
   it('debounces edits and saves the latest draft', async () => {
     const fetch = vi.fn().mockResolvedValue(response(1)); vi.stubGlobal('fetch', fetch);
     let view: ReadingView | undefined;

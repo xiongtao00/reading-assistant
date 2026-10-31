@@ -28,7 +28,7 @@ export class ReadingAutosave {
         else {
           this.document = { ...document, state };
           this.pending = true;
-          this.status = draft.baseRevision === document.revision && Boolean(ownDraft) ? 'pending' : 'conflict';
+          this.status = state.syncMode === 'local' ? 'pending' : draft.baseRevision === document.revision && Boolean(ownDraft) ? 'pending' : 'conflict';
         }
       }
     } catch { this.localBackupAvailable = false; }
@@ -75,6 +75,13 @@ export class ReadingAutosave {
     if (this.inFlight) { await this.inFlight; if (this.hasQueuedWork()) await this.flush(); return; }
     if (!this.pending || this.status === 'conflict') return;
     const { id, revision, state } = this.document;
+    if (state.syncMode === 'local') {
+      this.backup();
+      this.pending = !this.localBackupAvailable;
+      this.status = this.localBackupAvailable ? 'local' : 'error';
+      this.emit();
+      return;
+    }
     this.pending = false;
     this.status = 'saving'; this.emit();
     this.inFlight = (async () => {

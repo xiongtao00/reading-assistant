@@ -1,4 +1,4 @@
-import { getReadingImport, saveReadingImport } from '@libs/reading/imports';
+import { createReadingImportSnapshot, getReadingImport, saveReadingImport } from '@libs/reading/imports';
 import { ReadingParseError } from "@libs/reading/text-parser";
 import { documentId, fileFingerprint, getReadingDocument, openReadingDocument } from "@libs/reading/documents";
 import { readingConfig, readingFormat } from "@libs/reading/session";
@@ -34,7 +34,10 @@ export async function POST(request: Request) {
   const content = await parseReadingImport(bytes, format, name);
   if (!content.blocks.length) return readingJson({ code: "no_text" }, 422);
   const saved = await openReadingDocument(owner.id, fingerprint, name, format);
-  const imported = await saveReadingImport(owner.id, saved.id, { kind: 'file', name, format, fingerprint, mediaType: file.type || 'application/octet-stream', byteLength: file.size }, content);
+  const source = { kind: 'file' as const, name, format, fingerprint, mediaType: file.type || 'application/octet-stream', byteLength: file.size };
+  const imported = owner.scope === 'account' && saved.state.syncMode === 'local'
+    ? createReadingImportSnapshot(saved.id, source, content)
+    : await saveReadingImport(owner.id, saved.id, source, content);
   const document = { ...saved, import: { snapshotId: imported.snapshotId, modelVersion: imported.modelVersion, parser: imported.parser } };
   return readingJson({ status: "ready", document, snapshot: imported, scope: owner.scope });
   } catch (error) {

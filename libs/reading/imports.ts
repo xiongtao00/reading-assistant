@@ -30,3 +30,12 @@ export async function saveReadingImport(ownerId: string, documentId: string, sou
     .onConflictDoNothing({ target: readingImportSnapshot.documentId });
   return (await getReadingImport(ownerId, documentId))!;
 }
+
+export function createReadingImportSnapshot(documentId: string, source: ReadingSource, content: ReadableContent): ReadingImportSnapshot {
+  const resources = Object.entries(content.assets || {}).map(([path, asset]) => ({ path, mediaType: asset.type, byteLength: asset.bytes.byteLength, fingerprint: createHash('sha256').update(asset.bytes).digest('hex') }));
+  const normalized = { title: content.title, blocks: content.blocks, ...(content.imageSources ? { imageSources: content.imageSources } : {}) };
+  const parser = { id: source.kind === 'file' ? `reading-${source.format}` : 'reading-web', version: '1' };
+  const data = { documentId, modelVersion: 1 as const, parser, source, content: normalized, resources };
+  const snapshotId = createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  return { ...data, snapshotId, createdAt: new Date().toISOString() };
+}

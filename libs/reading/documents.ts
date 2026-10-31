@@ -11,7 +11,8 @@ export const documentId = (ownerId: string, fingerprint: string, format?: Readin
   createHash('sha256').update(`${ownerId}\0${format === 'markdown' || format === 'txt' || format === 'docx' || format === 'web' ? `${format}\0` : ''}${fingerprint}`).digest('hex');
 const owned = (ownerId: string, id: string) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
-  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state: readingStateSchema.parse(row.state) };
+  const state = readingStateSchema.parse(row.state);
+  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state };
 }
 export async function getReadingDocument(ownerId: string, id: string) {
   const [row] = await db.select().from(readingDocument).where(owned(ownerId, id)).limit(1);
@@ -40,7 +41,7 @@ export async function openReadingDocument(ownerId: string, fingerprint: string, 
   // A filename alone cannot prove file identity. Legacy records require explicit
   // local import so different documents with the same name never inherit cards.
   readingStateSchema.parse(state);
-  await db.insert(readingDocument).values({ id, ownerId, fingerprint, title, format, state })
+  await db.insert(readingDocument).values({ id, ownerId, fingerprint, title, format, syncMode: state.syncMode || 'local', state })
     .onConflictDoNothing({ target: readingDocument.id });
   return (await getReadingDocument(ownerId, id))!;
 }
@@ -51,7 +52,8 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
     if (!snapshot) return { status: (await getReadingDocument(ownerId, id)) ? 'invalid_reference' as const : 'missing' as const };
     if (references.some(reference => !resolvesReference(snapshot, reference))) return { status: 'invalid_reference' as const };
   }
-  const [row] = await db.update(readingDocument).set({ state: readingStateSchema.parse(state), revision: revision + 1, updatedAt: new Date() })
+  const normalizedState = readingStateSchema.parse(state);
+  const [row] = await db.update(readingDocument).set({ state: normalizedState, syncMode: normalizedState.syncMode || 'local', revision: revision + 1, updatedAt: new Date() })
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
   if (row) return { status: 'saved' as const, document: present(row) };
   return { status: (await getReadingDocument(ownerId, id)) ? 'conflict' as const : 'missing' as const };

@@ -4,7 +4,7 @@ vi.mock('@libs/database', async () => {
   const { drizzle } = await import('drizzle-orm/better-sqlite3');
   const tables = await import('../libs/database/schema/sqlite/reading');
   const sqlite = new Database(':memory:');
-  sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, sync_mode TEXT NOT NULL DEFAULT 'local', revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE reading_import_snapshot (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, snapshot_id TEXT NOT NULL, parser_id TEXT NOT NULL, parser_version TEXT NOT NULL, model_version INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE reading_web_page (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, url TEXT NOT NULL, fetched_at TEXT NOT NULL, checked_at TEXT NOT NULL);
     CREATE TABLE reading_web_image (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES reading_document(id) ON DELETE CASCADE, path TEXT NOT NULL, media_type TEXT NOT NULL, data TEXT NOT NULL);

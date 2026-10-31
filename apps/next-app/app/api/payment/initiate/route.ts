@@ -1,5 +1,6 @@
 import { auth } from "@libs/auth";
 import { createPaymentProvider } from "@libs/payment";
+import { purchasablePlan } from '@libs/payment/catalog';
 import { nanoid } from "nanoid";
 import { db } from "@libs/database";
 import { order, orderStatus, paymentProviders } from "@libs/database/schema/order";
@@ -17,16 +18,17 @@ export async function POST(req: Request) {
     const session = await auth.api.getSession({
       headers: requestHeaders
     });
+    if (!session?.user?.id) return Response.json({ code: 'login_required' }, { status: 401 });
 
     // 2. Get request parameters
     const { planId, provider = paymentProviders.STRIPE } = await req.json();
-    if (!planId) {
+    if (typeof planId !== 'string' || !planId || planId.length > 200) {
       return Response.json({ error: 'Plan ID is required' }, { status: 400 });
     }
 
     // 3. Create order record
     const orderId = nanoid();
-    const plan = config.payment.plans[planId as keyof typeof config.payment.plans];
+    const plan = purchasablePlan(config.payment.plans, planId, provider);
     if (!plan) {
       return Response.json({ error: 'Invalid plan' }, { status: 400 });
     }

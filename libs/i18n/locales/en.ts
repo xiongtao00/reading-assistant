@@ -3,6 +3,7 @@ import type { Locale } from './types'
 export const en: Locale = {
   readingRecord: {
     workspaceTitle: "Reader",
+    nativeMenu: { file: "File", edit: "Edit", view: "View", window: "Window", zoomIn: "Zoom In", zoomOut: "Zoom Out", zoomReset: "Actual Size" },
     combineConflict: "Keep both sets of results",
     combineConflictHint: "Combine local and cloud cards and marks. Different edits to the same item become two items; items deleted on one device may reappear. Keep this device's reading position and settings. Loading the cloud version instead replaces this draft.",
     webUrl: "Web address",

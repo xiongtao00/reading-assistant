@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { withCfDb } from '@/lib/with-request-db'
 import { config } from '@config'
 import { nanoid } from 'nanoid'
+import { purchasablePlan } from '@libs/payment/catalog'
 
 const ORDER_EXPIRATION_TIME = 2 * 60 * 60 * 1000
 
@@ -23,7 +24,7 @@ export const Route = createFileRoute('/api/payment/initiate')({
           if (!planId) return Response.json({ error: 'Plan ID is required' }, { status: 400 })
 
           const orderId = nanoid()
-          const plan = config.payment.plans[planId as keyof typeof config.payment.plans]
+          const plan = purchasablePlan(config.payment.plans, planId, provider)
           if (!plan) return Response.json({ error: 'Invalid plan' }, { status: 400 })
 
           // Build referral metadata for commission tracking

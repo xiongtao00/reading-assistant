@@ -4,6 +4,8 @@ import { nanoid } from 'nanoid'
 import { db } from '@libs/database'
 import { order, orderStatus, paymentProviders } from '@libs/database/schema'
 import { eq } from 'drizzle-orm'
+import { config } from '@config'
+import { purchasablePlan } from '@libs/payment/catalog'
 
 // Order expiration time (2 hours)
 const ORDER_EXPIRATION_TIME = 2 * 60 * 60 * 1000
@@ -20,6 +22,7 @@ export default defineEventHandler(async (event) => {
       const session = await auth.api.getSession({ headers })
       return session?.user
     })()
+    if (!user?.id) throw createError({ statusCode: 401, statusMessage: 'Unauthorized' })
 
     // Parse request body
     const body = await readBody(event)
@@ -34,9 +37,7 @@ export default defineEventHandler(async (event) => {
 
     // Generate order ID and get plan details
     const orderId = nanoid()
-    const runtimeConfig = useRuntimeConfig()
-    const plans = runtimeConfig.public.paymentPlans
-    const plan = plans[planId as keyof typeof plans]
+    const plan = purchasablePlan(config.payment.plans, planId, provider)
     
     if (!plan) {
       throw createError({

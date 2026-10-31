@@ -13,6 +13,8 @@ export interface ReadingPlatform {
   shareFile?(file: ReadingFileSource): Promise<void>;
   openExternalLogin?(returnUrl: string): Promise<void>;
   cancelLogin?(): Promise<void>;
+  configureMenu?(labels: { app: string; file: string; edit: string; view: string; window: string; open: string; openWeb: string; zoomIn: string; zoomOut: string; zoomReset: string }): Promise<void>;
+  onCommand?(listener: (command: 'open' | 'openWeb' | 'zoomIn' | 'zoomOut' | 'zoomReset') => void): () => void;
   /** Subscribe to a validated native auth callback. Returns an unsubscribe function. */
   onAuthCallback?(listener: (credential: string) => void): () => void;
   /** Subscribe to an incoming shared HTTP(S) URL from the native share sheet. */

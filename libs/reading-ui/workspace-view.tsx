@@ -11,7 +11,7 @@ import { completeWebUrl } from "@libs/reading/web-url";
 import { AnswerInput } from "./answer-input";
 import type { ReadingSyncMode } from '@libs/reading/preferences';
 import { readingBackupMaxBytes } from '@libs/reading/backup';
-import { subscribeReadingPlatform } from '@libs/reading/platform';
+import { getReadingPlatform, subscribeReadingPlatform } from '@libs/reading/platform';
 import { readerShortcut } from './reader-shortcuts';
 import { SelectionMenu } from "./selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
@@ -84,6 +84,13 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const onPageChange = useCallback((page: number) => { if (fileId) manager.current?.updateState({ currentPage: page }, false, fileId); }, [fileId]);
   const onScaleChange = useCallback((value: number) => { if (fileId) manager.current?.updateState({ scale: value }, false, fileId); }, [fileId]);
   useEffect(() => {
+    const command = (action: 'open' | 'openWeb' | 'zoomIn' | 'zoomOut' | 'zoomReset') => {
+      if (loading || sessionPending || document.querySelector('dialog[open]')) return;
+      if (action === 'open') void manager.current?.openPlatformFile().catch(() => setShareError(true));
+      else if (action === 'openWeb') { setWebUrl(''); webDialog.current?.showModal(); }
+      else if (fileId) onScaleChange(action === 'zoomReset' ? 1.25 : Math.min(2.5, Math.max(.75, scale + (action === 'zoomIn' ? .125 : -.125))));
+    };
+    const stopCommands = getReadingPlatform().onCommand?.(command);
     const handle = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const editing = !!target?.closest('input, textarea, select, [contenteditable="true"], [role="textbox"]');
@@ -91,12 +98,10 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
       if (!action || loading || sessionPending || document.querySelector('dialog[open]')) return;
       if (action.startsWith('zoom') && !fileId) return;
       event.preventDefault();
-      if (action === 'open') void manager.current?.openPlatformFile().catch(() => setShareError(true));
-      else if (action === 'openWeb') { setWebUrl(''); webDialog.current?.showModal(); }
-      else onScaleChange(action === 'zoomReset' ? 1.25 : Math.min(2.5, Math.max(.75, scale + (action === 'zoomIn' ? .125 : -.125))));
+      command(action);
     };
     window.addEventListener('keydown', handle);
-    return () => window.removeEventListener('keydown', handle);
+    return () => { stopCommands?.(); window.removeEventListener('keydown', handle); };
   }, [loading, sessionPending, fileId, scale, onScaleChange]);
   useEffect(() => {
     if (sessionPending) return;

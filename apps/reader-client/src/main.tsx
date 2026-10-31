@@ -94,6 +94,7 @@ function ReaderApplication() {
       setReadingPlatform(platform);
       securePlatform = platform;
       setNative(platform);
+      void platform.configureMenu?.({ ...translations.readingRecord.nativeMenu, app: 'Reading Assistant', open: translations.readingRecord.addFiles, openWeb: translations.readingRecord.openWeb }).catch(() => {});
       window.fetch = apiOrigin
         ? createReadingRemoteFetch(previousFetch.bind(window), location.href, apiOrigin, () => credential.current)
         : createReadingAuthFetch(previousFetch.bind(window), location.href, () => credential.current);

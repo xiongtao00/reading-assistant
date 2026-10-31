@@ -39,3 +39,15 @@ test('reader shortcuts zoom the document and leave input editing untouched', asy
   await address.press('ControlOrMeta+a');
   await expect(address).toHaveValue('https://example.com/article');
 });
+
+test('closing a local document clears its device workspace entry across reload', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'close.txt', mimeType: 'text/plain', buffer: Buffer.from('A locally opened document may be closed.') });
+  await expect(page.getByTestId('reading-paragraph').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Close close.txt', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'close.txt', exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await expect(page.getByRole('tab', { name: 'close.txt', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('reading-workspace-v2:guest'))).toBeNull();
+});

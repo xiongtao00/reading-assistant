@@ -619,7 +619,7 @@ export class ReadingWorkspace {
       const nextActive = this.activeId !== id ? this.activeId : ids[index + 1] || ids[index - 1] || null;
       const nextOrder = this.cachedOrder.filter(value => value !== file.cacheId);
       // Persist removal before discarding the in-memory document.
-      writeCachedWorkspace({ ids: nextOrder, activeId: nextActive ? this.files.get(nextActive)?.cacheId || null : null });
+      writeCachedWorkspace({ ids: nextOrder, activeId: nextActive ? this.files.get(nextActive)?.cacheId || null : null }, this.options.accountId ? `user:${this.options.accountId}` : this.options.localGuest ? 'guest' : undefined);
       this.cachedOrder = nextOrder; this.activeId = nextActive;
       this.files.delete(id); file.session.dispose(); URL.revokeObjectURL(file.view.url);
       if (file.cacheId) void removeCachedFile(file.cacheId).catch(() => {});

@@ -1579,3 +1579,11 @@ pending; these browser checks do not establish native readiness.
 
 - A revision conflict preserves the local draft and offers cloud reload or explicit keep-both results. Explain that keep-both may restore an item deleted on another device.
 - Keep both distinct card/mark edits, deduplicate identical IDs/content, and retain local position/settings. Never combine a different original or incompatible citation snapshot. Save against the freshly fetched revision; another concurrent change must return to conflict without losing the merged draft.
+
+### Product cleanup and desktop commands (2026-10-31)
+
+- Published payment catalog is empty until product prices/quotas/channels are confirmed. Initiation requires a signed-in user, an own-property product entry and a matching provider/positive finite amount. Never charge the old demo products.
+- Web reader navigation exposes reading and account settings; removed AI/media/upload/blog demo routes no longer build. Shared app logos and native icons use the reading mark.
+- Cmd/Ctrl+O opens a file; Cmd/Ctrl+Shift+O opens URL input; +/-/0 zoom the reader. Input editing and composition keep their normal behavior. Native menu uses localized reader commands and system edit/window items.
+- Closing a local file clears the correct account/guest workspace namespace, and reloading does not resurrect its tab.
+- Verified: 358 unit tests; 5 standalone Chromium scenarios; Next/Nuxt/TanStack/reader typechecks and production builds; macOS Rust check/build and debug `.app` bundle. Native visual launch timed out; device interaction remains unverified.

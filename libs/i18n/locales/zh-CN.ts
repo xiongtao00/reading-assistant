@@ -3,6 +3,7 @@ import type { Locale } from './types'
 export const zhCN: Locale = {
   readingRecord: {
     workspaceTitle: "阅读器",
+    nativeMenu: { file: "文件", edit: "编辑", view: "显示", window: "窗口", zoomIn: "放大", zoomOut: "缩小", zoomReset: "实际大小" },
     combineConflict: "保留双方阅读成果",
     combineConflictHint: "合并本机和云端的卡片、标记。同一条目的不同修改会保留为两条，在一个设备删除的条目可能重新出现；保留本机阅读位置和设置。选择加载云端版本则会替换当前草稿。",
     webUrl: "网页地址",

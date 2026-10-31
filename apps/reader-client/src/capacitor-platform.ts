@@ -13,14 +13,21 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
   if (!Capacitor.isNativePlatform()) return null;
   let pendingState: string | null = null;
   const authListeners = new Set<(credential: string) => void>();
+  const sharedLinkListeners = new Set<(url: string) => void>();
   const handleAuthCallback = (event: Event) => {
     const detail = (event as CustomEvent<{ url?: string }>).detail;
     if (!detail?.url) return;
     const result = parseReadingAuthCallback(detail.url, pendingState);
-    if (!result) return;
-    pendingState = null;
-    void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential });
-    for (const listener of authListeners) listener(result.credential);
+    if (result) {
+      pendingState = null;
+      void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential });
+      for (const listener of authListeners) listener(result.credential);
+      return;
+    }
+    try {
+      const shared = new URL(detail.url);
+      if (shared.protocol === 'https:' || shared.protocol === 'http:') for (const listener of sharedLinkListeners) listener(shared.href);
+    } catch { /* Ignore non-URL deep links. */ }
   };
   // Capacitor's App plugin is the native source of deep-link events. Keep the
   // DOM event fallback for hosts that bridge the same event themselves.
@@ -58,6 +65,10 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     onAuthCallback(listener) {
       authListeners.add(listener);
       return () => authListeners.delete(listener);
+    },
+    onSharedLink(listener) {
+      sharedLinkListeners.add(listener);
+      return () => sharedLinkListeners.delete(listener);
     },
     async saveCredential(key: string, value: string) { await SecureCredentials.save({ key, value }); },
     async loadCredential(key: string) { return (await SecureCredentials.load({ key })).value || null; },

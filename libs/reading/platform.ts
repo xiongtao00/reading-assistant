@@ -14,6 +14,8 @@ export interface ReadingPlatform {
   openExternalLogin?(returnUrl: string): Promise<void>;
   /** Subscribe to a validated native auth callback. Returns an unsubscribe function. */
   onAuthCallback?(listener: (credential: string) => void): () => void;
+  /** Subscribe to an incoming shared HTTP(S) URL from the native share sheet. */
+  onSharedLink?(listener: (url: string) => void): () => void;
   saveCredential?(key: string, value: string): Promise<void>;
   loadCredential?(key: string): Promise<string | null>;
   removeCredential?(key: string): Promise<void>;

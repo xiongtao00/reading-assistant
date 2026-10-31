@@ -22,7 +22,7 @@ export type ReadingFileView = {
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
 export type WorkspaceView = { files: ReadingFileView[]; pendingTabs: ReadingPendingTab[]; activeId: string | null; busy: boolean; refreshingId: string | null; error: WorkspaceError | null; restoreFailed: boolean };
-type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number; answerController?: AbortController; deviceSnapshot?: ReadingImportSnapshot; cloudRegistered?: boolean; syncGeneration?: number };
+type ManagedFile = { view: ReadingFileView; session: ReadingAutosave; cacheId: string | null; generation: number; answerController?: AbortController; deviceSnapshot?: ReadingImportSnapshot; cloudRegistered?: boolean; syncGeneration?: number; associationMode?: ReadingSyncMode };
 export const emptyWorkspace = (): WorkspaceView => ({ files: [], pendingTabs: [], activeId: null, busy: false, refreshingId: null, error: null, restoreFailed: false });
 
 /** One autosave queue and selection per open document; only the active document is rendered. */
@@ -492,7 +492,7 @@ export class ReadingWorkspace {
     if (!file || file.view.scope !== 'account') return;
     const generation = file.syncGeneration = (file.syncGeneration || 0) + 1;
     const valid = () => !this.disposed && this.files.get(file.view.id) === file && generation === file.syncGeneration;
-    if (mode !== 'local' && file.deviceSnapshot) {
+    if (mode !== 'local' && file.deviceSnapshot && !file.cloudRegistered) {
       try {
         const document = file.session.document;
         const response = await fetch('/api/reading/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -503,6 +503,7 @@ export class ReadingWorkspace {
           const payload = await response.json().catch(() => ({})) as { code?: string; candidate?: ReadingDocument };
           if (payload.code === 'association_required' && payload.candidate && valid()) {
             file.view.associationCandidate = payload.candidate;
+            file.associationMode = mode;
             this.emit();
             return;
           }
@@ -544,8 +545,7 @@ export class ReadingWorkspace {
     const file = id ? this.files.get(id) : undefined;
     const candidate = file?.view.associationCandidate;
     if (!file || !candidate || file.view.scope !== 'account' || candidate.format !== file.session.document.format || candidate.fingerprint !== file.session.document.fingerprint) return;
-    const mode = file.session.document.state.syncMode === 'local' ? this.defaultSyncMode === 'local' ? 'progress' : this.defaultSyncMode : this.defaultSyncMode;
-    if (mode === 'full') { file.view.error = 'syncFailed'; this.emit(); return; }
+    const mode = file.associationMode || (file.session.document.state.syncMode === 'local' ? this.defaultSyncMode === 'local' ? 'progress' : this.defaultSyncMode : this.defaultSyncMode);
     const response = await fetch('/api/reading/documents', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: candidate.id, fingerprint: candidate.fingerprint, title: candidate.title, format: candidate.format, syncMode: mode }) });
     if (!response.ok) { file.view.error = 'syncFailed'; this.emit(); return; }
     const data = await response.json() as { document: ReadingDocument };
@@ -582,6 +582,7 @@ export class ReadingWorkspace {
     localStorage.setItem(`reading-device-identity-v1:${this.options.accountId}:${candidate.format}:${candidate.fingerprint}`, candidate.id);
     file.cloudRegistered = true;
     this.emit();
+    if (mode === 'full') await this.setSyncMode('full', candidate.id);
   }
   async close(id = this.activeId) {
     if (!id) return;

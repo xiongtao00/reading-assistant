@@ -30,13 +30,14 @@ export async function POST(request: Request) {
     }
     const input = schema.parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
     if (input.syncMode === 'progress' && input.snapshot !== undefined) return readingJson({ code: 'snapshot_not_allowed' }, 400);
-    const snapshot = input.syncMode === 'full' ? validateDeviceReadingSnapshot(input.snapshot, input.id, input.fingerprint) : null;
+    const snapshot = input.syncMode === 'full' && input.snapshot !== undefined ? validateDeviceReadingSnapshot(input.snapshot, input.id, input.fingerprint) : null;
     if (snapshot?.source.kind === 'file' && snapshot.source.format !== input.format) return readingJson({ code: 'invalid_snapshot' }, 400);
     const owner = await readingOwner(request);
     const { snapshot: ignored, ...metadata } = input;
     const result = await registerSyncedReadingDocument(owner.id, metadata);
     if (result.status === 'association_required') return readingJson({ code: result.status, candidate: result.document }, 409);
     if (result.status !== 'ready') return readingJson({ code: result.status }, 409);
+    if (input.syncMode === 'full' && !snapshot && !result.document.import) return readingJson({ code: 'snapshot_required' }, 400);
     if (snapshot) await saveDeviceReadingSnapshot(owner.id, snapshot);
     const version = await ensureReadingVersion(owner.id, input.id, input.fingerprint);
     return readingJson({ document: { ...result.document, ...(version ? { contentVersionId: version.id } : {}) } });

@@ -15,6 +15,11 @@ native plugins. Open the generated App scheme in full Xcode, select a signing
 team for device builds, and configure the production bundle identifier before
 release. The CI workflow compiles an unsigned simulator build.
 
+The project registers the `readingassistant://` callback scheme and forwards
+both URL opens and universal-link activities to Capacitor's app delegate. The
+server's mobile login flow must use an allowlisted callback such as
+`readingassistant://auth/callback`; arbitrary callback URLs must be rejected.
+
 The native project is generated and `cap sync ios` passes locally. Full Xcode
 is absent on the current development machine, so simulator/device builds have
 not been executed here. The shared standalone entry currently supports guest

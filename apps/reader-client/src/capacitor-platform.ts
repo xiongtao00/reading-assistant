@@ -7,6 +7,7 @@ import { shareNativeReadingFile } from '@libs/reading/native-share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
 import { parseReadingAuthCallback } from '@libs/reading/auth-callback';
+import { parseReadingSharedFile, parseReadingSharedLink } from '@libs/reading/shared-input';
 
 const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void>; readSharedFile(options: { url: string }): Promise<{ data: string }> }>('ReadingSecureCredentials');
 
@@ -28,24 +29,22 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
       return;
     }
     try {
-      const shared = new URL(detail.url);
-      const sharedFile = shared.searchParams.get('file');
-      if (shared.protocol === 'readingassistant:' && shared.hostname === 'share' && shared.pathname === '/' && sharedFile?.startsWith('file://')) {
+      const sharedFile = parseReadingSharedFile(detail.url);
+      if (sharedFile) {
         void (async () => {
           try {
-            const result = await SecureCredentials.readSharedFile({ url: sharedFile });
+            const result = await SecureCredentials.readSharedFile({ url: sharedFile.url });
             const binary = atob(result.data);
             const blob = new Blob([Uint8Array.from(binary, character => character.charCodeAt(0))]);
             if (blob.size > 50 * 1024 * 1024) return;
-            const name = shared.searchParams.get('name') || 'shared-file';
-            const type = shared.searchParams.get('type') || blob.type || 'application/octet-stream';
-            const file = { name, type, size: blob.size, bytes: blob };
+            const file = { name: sharedFile.name, type: 'application/octet-stream', size: blob.size, bytes: blob };
             for (const listener of sharedFileListeners) listener(file);
           } catch { /* Ignore inaccessible or malformed shared files. */ }
         })();
         return;
       }
-      if (shared.protocol === 'https:' || shared.protocol === 'http:') for (const listener of sharedLinkListeners) listener(shared.href);
+      const sharedLink = parseReadingSharedLink(detail.url);
+      if (sharedLink) for (const listener of sharedLinkListeners) listener(sharedLink);
     } catch { /* Ignore non-URL deep links. */ }
   };
   // Capacitor's App plugin is the native source of deep-link events. Keep the

@@ -15,7 +15,10 @@
     "lucide-react": "0.484.0",
     "pdfjs-dist": "5.4.149",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "@capacitor/core": "^7.6.0",
+    "@capacitor/browser": "^7.0.0",
+    "@capacitor/share": "^7.0.0"
   },
   "devDependencies": {
     "@types/react": "^19",

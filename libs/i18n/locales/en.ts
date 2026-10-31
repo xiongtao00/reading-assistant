@@ -120,6 +120,8 @@ export const en: Locale = {
     cloudConfirmDelete: "Move to cloud trash",
     cloudDeleteHint: "Remove cloud access on all devices and keep local copies. You can restore cloud data for 30 days. To keep the cloud copy, choose this device only in the document sync setting instead.",
     cloudActionFailed: "Could not change cloud data. Please retry; your local files remain available.",
+    shareFile: "Share file",
+    shareFailed: "This file cannot be shared from the current platform.",
     webHistoryOptIn: "Keep a structured history snapshot and images for this page",
     cloudEmpty: "No synced documents yet.",
     cloudOriginalRequired: "Import the original on this device to see reading results.",

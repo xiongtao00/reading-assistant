@@ -11,6 +11,7 @@ import type { ReadingSyncMode } from '../../config/reading';
 import type { CachedReadingResource } from './file-cache';
 import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
+import { getReadingPlatform } from './platform';
 
 type Scope = 'guest' | 'account';
 export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'loginRequired' | 'syncFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
@@ -53,6 +54,16 @@ export class ReadingWorkspace {
     const file = this.active;
     if (!file || file.view.scope !== 'account' || !this.options.accountId) throw new Error('login_required');
     return exportReadingBackup(file.session.document, this.options.accountId);
+  }
+  async shareActiveFile() {
+    const file = this.active;
+    if (!file) return;
+    const source = await fetch(file.view.url);
+    if (!source.ok) throw new Error('share_unavailable');
+    const platform = getReadingPlatform();
+    if (platform.shareFile) await platform.shareFile({ name: file.view.name, type: source.headers.get('content-type') || 'application/octet-stream', size: Number(source.headers.get('content-length')) || 0, bytes: await source.blob() });
+    else if (file.view.web?.sourceUrl && navigator.share) await navigator.share({ title: file.view.name, url: file.view.web.sourceUrl });
+    else throw new Error('share_unavailable');
   }
   restoreActiveBackup(text: string, expectedId = this.activeId) {
     const file = this.active;

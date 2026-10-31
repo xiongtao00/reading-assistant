@@ -1,6 +1,6 @@
 "use client";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Settings, Square, Sparkles, X } from "lucide-react";
+import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Settings, Share2, Square, Sparkles, X } from "lucide-react";
 import { PdfViewer } from "./pdf-viewer";
 import { useTranslation } from "./translation";
 import { ReadingWorkspace, emptyWorkspace, type ReadingFileView, type ReadingPendingTab } from "@libs/reading/workspace";
@@ -27,6 +27,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
   const settingsDialog = useRef<HTMLDialogElement>(null);
   const [defaultSyncMode, setDefaultSyncMode] = useState<ReadingSyncMode>('local');
   const [settingsError, setSettingsError] = useState(false);
+  const [shareError, setShareError] = useState(false);
   const [backupStatus, setBackupStatus] = useState<'backupExported' | 'backupRestored' | 'backupFailed' | null>(null);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
   const [preserveWebHistory, setPreserveWebHistory] = useState(false);
@@ -128,9 +129,11 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
       <button type="button" className="upload-button reading-icon-action" aria-label={text.cloudLibrary} title={text.cloudLibrary} disabled={loading} onClick={() => setCloudLibraryOpen(true)}><Cloud size={16}/></button>
+      {file && <button type="button" className="upload-button reading-icon-action" aria-label={text.shareFile} title={text.shareFile} disabled={loading} onClick={() => { setShareError(false); void manager.current?.shareActiveFile().catch(() => setShareError(true)); }}><Share2 size={16}/></button>}
       {accountId && <button type="button" className="upload-button reading-icon-action" aria-label={text.readingSettings} title={text.readingSettings} onClick={() => settingsDialog.current?.showModal()}><Settings size={16}/></button>}
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
+    {shareError && <p className="reading-load-error" role="alert">{text.shareFailed}</p>}
     {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onTrash={id => { void manager.current?.setSyncMode('local', id); }} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
     <dialog className="reading-web-dialog" ref={settingsDialog} aria-labelledby="reading-settings-title">
       <div><h2 id="reading-settings-title">{text.readingSettings}</h2>

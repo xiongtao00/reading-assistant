@@ -113,6 +113,8 @@ export const zhCN: Locale = {
     cloudConfirmDelete: "移入云端回收站",
     cloudDeleteHint: "将撤销所有设备的云端访问，保留本地副本，30 天内可恢复云端数据。如需保留云端副本，请在文档同步设置中选择仅本机。",
     cloudActionFailed: "云端操作失败，请重试，本地文件仍然保留。",
+    shareFile: "分享文件",
+    shareFailed: "当前平台无法分享此文件。",
     webHistoryOptIn: "为此网页保留结构化历史正文和图片",
     cloudEmpty: "暂无已同步文档。",
     cloudOriginalRequired: "请在本机导入原文件后查看阅读成果。",

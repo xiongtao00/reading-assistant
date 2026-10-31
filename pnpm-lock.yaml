@@ -586,6 +586,15 @@ importers:
 
   apps/reader-client:
     dependencies:
+      '@capacitor/browser':
+        specifier: ^7.0.0
+        version: 7.0.5(@capacitor/core@7.6.10)
+      '@capacitor/core':
+        specifier: ^7.6.0
+        version: 7.6.10
+      '@capacitor/share':
+        specifier: ^7.0.0
+        version: 7.0.4(@capacitor/core@7.6.10)
       lucide-react:
         specifier: 0.484.0
         version: 0.484.0(react@19.2.3)

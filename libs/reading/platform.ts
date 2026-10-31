@@ -17,6 +17,10 @@ export interface ReadingPlatform {
   removeCredential?(key: string): Promise<void>;
 }
 
+let activePlatform: ReadingPlatform;
+export function setReadingPlatform(platform: ReadingPlatform) { activePlatform = platform; }
+export function getReadingPlatform(): ReadingPlatform { return activePlatform || browserReadingPlatform; }
+
 export const browserReadingPlatform: ReadingPlatform = {
   async openFile() {
     if (typeof document === 'undefined') return null;

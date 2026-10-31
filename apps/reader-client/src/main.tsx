@@ -6,12 +6,15 @@ import { zhCN } from '../../../libs/i18n/locales/zh-CN';
 import '../../../libs/reading-ui/styles.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
+import { setReadingPlatform } from '@libs/reading/platform';
+import { createCapacitorPlatform } from './capacitor-platform';
 
 const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
 if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
   void navigator.serviceWorker.register('/offline.js').catch(() => {});
 }
 document.documentElement.lang = translations === zhCN ? 'zh-CN' : 'en';
+void createCapacitorPlatform().then(platform => { if (platform) setReadingPlatform(platform); });
 createRoot(document.getElementById('root')!).render(
   <ReadingTranslationProvider translations={translations}>
     <ReadingWorkspaceView/>

@@ -10,10 +10,10 @@ import type { ReadableContent } from './text-parser';
 import type { ReadingCard, ReadingDocument, ReadingState } from './session';
 
 type Scope = 'guest' | 'account';
-export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'loginRequired' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
+export type WorkspaceError = 'folderTooLarge' | 'folderNoMarkdown' | 'unsupportedFormat' | 'fileTooLarge' | 'invalidFile' | 'noText' | 'textTooLarge' | 'unsupportedEncoding' | 'openFailed' | 'restoreFailed' | 'closeFailed' | 'closeCacheFailed' | 'generateFailed' | 'loginRequired' | 'syncFailed' | 'invalidUrl' | 'blockedUrl' | 'webFetchFailed' | 'webTimeout' | 'webTooLarge' | 'webUnsupported' | 'webNoArticle' | 'webBusy' | 'webAccessRestricted';
 export type ReadingFileView = {
   id: string; name: string; url: string; loadError?: WorkspaceError; web?: { sourceUrl: string; finalUrl: string; fetchedAt: string; versions: ReadingWebVersion[]; unchanged?: boolean }; content?: ReadableContent; reading: ReadingView; scope: Scope;
-  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'loginRequired' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' | 'loginRequired' }; cacheWarning: boolean; restored: boolean;
+  selectedText: string; selectedRanges?: SourceRange[]; selectionTop: number; selectionPage: number; generating: boolean; error: 'generateFailed' | 'loginRequired' | 'syncFailed' | 'markLimit' | 'cardLimit' | null; answeringId?: string; answerError?: { cardId: string; code: 'answerFailed' | 'aiUnavailable' | 'saveBeforeAnswer' | 'loginRequired' }; cacheWarning: boolean; restored: boolean;
 };
 export type ReadingPendingTab = { id: string; name: string; status: 'loading' | 'error' | 'cancelled'; error?: WorkspaceError };
 type PendingSource = { kind: 'web'; url: string } | { kind: 'file'; file: File; resources: CachedReadingResource[] };
@@ -377,10 +377,24 @@ export class ReadingWorkspace {
     } catch { if (valid()) file.view.error = 'generateFailed'; }
     finally { if (valid()) { file.view.generating = false; this.emit(); } }
   }
-  setSyncMode(mode: ReadingSyncMode) {
+  async setSyncMode(mode: ReadingSyncMode) {
     const file = this.active;
     if (!file || file.view.scope !== 'account') return;
     file.session.update({ ...file.session.document.state, syncMode: mode }, true);
+    if (mode !== 'full' || file.session.document.storageKey) return;
+    try {
+      await file.session.flush();
+      const source = await fetch(file.view.url);
+      if (!source.ok) throw new Error('local_file_unavailable');
+      const upload = await fetch(`/api/reading/documents/${file.view.id}/file`, { method: 'POST', headers: { 'Content-Type': source.headers.get('content-type') || 'application/octet-stream' }, body: await source.blob() });
+      if (!upload.ok) throw new Error('original_upload_failed');
+      const data = await upload.json() as { storageKey?: string };
+      if (data.storageKey) file.session.document = { ...file.session.document, storageKey: data.storageKey };
+      this.emit();
+    } catch {
+      file.view.error = 'syncFailed';
+      this.emit();
+    }
   }
   async close(id = this.activeId) {
     if (!id) return;

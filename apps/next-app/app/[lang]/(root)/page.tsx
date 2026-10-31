@@ -193,7 +193,7 @@ export default function Home() {
 
 
         {reading && <div className="reading-save-state" hidden={file?.scope !== 'account' && reading.status !== 'error' && reading.status !== 'conflict' && reading.status !== 'loginRequired' && reading.status !== 'local' && reading.localBackupAvailable} data-testid="reading-save-state" data-status={reading.status} data-document-id={reading.document.id}>
-          {file?.scope === 'account' && <label><span>{text.syncMode}</span><select value={reading.document.state.syncMode || 'local'} onChange={event => manager.current?.setSyncMode(event.target.value as 'local' | 'progress' | 'full')}><option value="local">{text.syncLocal}</option><option value="progress">{text.syncProgress}</option><option value="full">{text.syncFull}</option></select></label>}
+          {file?.scope === 'account' && <label><span>{text.syncMode}</span><select value={reading.document.state.syncMode || 'local'} onChange={event => void manager.current?.setSyncMode(event.target.value as 'local' | 'progress' | 'full')}><option value="local">{text.syncLocal}</option><option value="progress">{text.syncProgress}</option><option value="full">{text.syncFull}</option></select></label>}
           {(reading.status === 'error' || reading.status === 'conflict' || reading.status === 'loginRequired') && <p role="alert">{text[reading.status]}</p>}
           {reading.status === 'local' && <p role="status">{text.localOnly}</p>}
           {reading.status === 'error' && <button onClick={() => void manager.current?.retrySave()}>{text.retry}</button>}

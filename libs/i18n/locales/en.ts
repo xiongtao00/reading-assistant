@@ -107,6 +107,7 @@ export const en: Locale = {
     syncProgress: "Sync reading results",
     syncFull: "Sync everything",
     localOnly: "Saved on this device only; reading results were not uploaded.",
+    syncFailed: "Sync failed. The original file remains on this device; try again later.",
     "restored": "Previous reading record restored",
     "viewerLabel": "PDF reader, {count} pages",
     selectionActions: "Selection actions",

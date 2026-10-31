@@ -1,6 +1,6 @@
 import { createReadingImportSnapshot, getReadingImport, saveReadingImport } from '@libs/reading/imports';
 import { ReadingParseError } from "@libs/reading/text-parser";
-import { documentId, fileFingerprint, getReadingDocument, openReadingDocument } from "@libs/reading/documents";
+import { documentId, fileFingerprint, findReadingDocumentByFingerprint, getReadingDocument, openReadingDocument } from "@libs/reading/documents";
 import { readingConfig, readingFormat } from "@libs/reading/session";
 import { readingOwner, allowReadingWrite, readingJson } from "@/components/reading/server-owner";
 import { parseReadingImport } from "@libs/reading/import-parser.server";
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const owner = await readingOwner(request);
   const fingerprint = fileFingerprint(bytes);
-  const existing = await getReadingDocument(owner.id, documentId(owner.id, fingerprint, format));
+  const existing = await findReadingDocumentByFingerprint(owner.id, fingerprint, format) || await getReadingDocument(owner.id, documentId(owner.id, fingerprint, format));
   const snapshot = existing && await getReadingImport(owner.id, existing.id);
   if (snapshot) return readingJson({ status: "ready", document: existing, snapshot, scope: owner.scope });
   const content = await parseReadingImport(bytes, format, name);

@@ -20,6 +20,10 @@ export async function getReadingDocument(ownerId: string, id: string) {
   const [snapshot] = await db.select({ snapshotId: readingImportSnapshot.snapshotId, parserId: readingImportSnapshot.parserId, parserVersion: readingImportSnapshot.parserVersion }).from(readingImportSnapshot).where(eq(readingImportSnapshot.documentId, id)).limit(1);
   return { ...present(row), ...(snapshot ? { import: { snapshotId: snapshot.snapshotId, modelVersion: 1 as const, parser: { id: snapshot.parserId, version: snapshot.parserVersion } } } : {}) };
 }
+export async function findReadingDocumentByFingerprint(ownerId: string, fingerprint: string, format: ReadingFormat) {
+  const [row] = await db.select().from(readingDocument).where(and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.fingerprint, fingerprint), eq(readingDocument.format, format), isNull(readingDocument.deletedAt))).limit(1);
+  return row ? getReadingDocument(ownerId, row.id) : null;
+}
 export function legacyToCard(row: { id: string; question: string; answer: string; evaluation: unknown; createdAt?: Date | string }): ReadingCard {
   const value = (row.evaluation || {}) as Record<string, unknown>;
   const hash = createHash('sha256').update(`legacy:${row.id}`).digest('hex');

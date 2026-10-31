@@ -2,6 +2,7 @@ import type { SourceRange } from './source-highlight';
 import { referenceFor, type ReadingImportSnapshot, type ReadingWebVersion } from './import-model';
 import { ReadingAutosave, type ReadingView } from './autosave';
 import { createReadingClient } from './client';
+import { readDefaultReadingSyncMode, saveDefaultReadingSyncMode } from './preferences';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
 import { emptyReadingState, readingConfig, readingFormat } from './session';
@@ -37,7 +38,15 @@ export class ReadingWorkspace {
   private restoreFailed = false;
   private operation = 0;
   private disposed = false;
-  constructor(private publish: (view: WorkspaceView) => void, private options: { localGuest?: boolean; accountId?: string } = {}) {}
+  defaultSyncMode: ReadingSyncMode;
+  constructor(private publish: (view: WorkspaceView) => void, private options: { localGuest?: boolean; accountId?: string } = {}) {
+    this.defaultSyncMode = options.accountId ? readDefaultReadingSyncMode(options.accountId) : 'local';
+  }
+  setDefaultSyncMode(mode: ReadingSyncMode) {
+    if (!this.options.accountId) return;
+    saveDefaultReadingSyncMode(this.options.accountId, mode);
+    this.defaultSyncMode = mode;
+  }
   private deviceKey(id: string) { return `reading-device-document-v1:${this.options.accountId}:${id}`; }
   private async localGuestImport(file: File, id?: string) {
     const { parseLocalReadingFile, createLocalReadingSnapshot } = await import('./import-parser.client');
@@ -49,15 +58,17 @@ export class ReadingWorkspace {
     let snapshot = await createLocalReadingSnapshot(id, file, parsed);
     let document: ReadingDocument = { id, title: file.name, fingerprint: parsed.fingerprint, format: parsed.format, revision: 0, state: { ...emptyReadingState(), syncMode: 'local' }, import: { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser } };
     let registered = false;
+    let fresh = true;
     if (this.options.accountId) {
       const stored = localStorage.getItem(this.deviceKey(id));
       if (stored) {
         const value = JSON.parse(stored) as { document: ReadingDocument; snapshot: ReadingImportSnapshot; registered: boolean };
         if (value.document.id !== id || value.document.fingerprint !== parsed.fingerprint || value.snapshot.documentId !== id) throw new Error('invalid_local_document');
         document = value.document; snapshot = value.snapshot; registered = value.registered;
+        fresh = false;
       }
     }
-    return { document, snapshot, scope: this.options.accountId ? 'account' as const : 'guest' as const, registered };
+    return { document, snapshot, scope: this.options.accountId ? 'account' as const : 'guest' as const, registered, fresh };
   }
   get active() { return this.activeId ? this.files.get(this.activeId) : undefined; }
   get dirty() { return [...this.files.values()].some(file => file.session.dirty); }
@@ -261,6 +272,7 @@ export class ReadingWorkspace {
   }
   async open(files: File[], resources: CachedReadingResource[] = []) {
     if (!files.length || this.disposed) return;
+    const importDefaultSyncMode = this.defaultSyncMode;
     const token = ++this.operation; this.refreshingId = null;
     this.loadController?.abort();
     for (const item of this.pending.values()) if (item.view.status === 'loading') item.view.status = 'cancelled';
@@ -279,7 +291,7 @@ export class ReadingWorkspace {
             if (this.current(token)) { this.loadError(pendingId, errors[code] || 'openFailed'); this.emit(); }
             continue;
           }
-          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[]; registered?: boolean };
+          const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[]; registered?: boolean; fresh?: boolean };
           if (!this.current(token)) return;
           // Content identity, not filename, determines whether this is already open.
           const existing = this.files.get(data.document.id);
@@ -307,6 +319,10 @@ export class ReadingWorkspace {
           if (this.activeId === pendingId) this.activeId = managed.view.id;
           this.pending.delete(pendingId);
           try { this.persist(); } catch { managed.view.cacheWarning = true; }
+          if (data.fresh && data.scope === 'account' && importDefaultSyncMode !== 'local') {
+            await this.setSyncMode(importDefaultSyncMode, managed.view.id);
+            if (!this.current(token)) return;
+          }
           this.emit();
         } catch (error) { if (this.current(token)) {
           const code = error instanceof Error ? error.message : '';
@@ -455,8 +471,8 @@ export class ReadingWorkspace {
     } catch { if (valid()) file.view.error = 'generateFailed'; }
     finally { if (valid()) { file.view.generating = false; this.emit(); } }
   }
-  async setSyncMode(mode: ReadingSyncMode) {
-    const file = this.active;
+  async setSyncMode(mode: ReadingSyncMode, id = this.activeId) {
+    const file = id ? this.files.get(id) : undefined;
     if (!file || file.view.scope !== 'account') return;
     const generation = file.syncGeneration = (file.syncGeneration || 0) + 1;
     const valid = () => !this.disposed && this.files.get(file.view.id) === file && generation === file.syncGeneration;

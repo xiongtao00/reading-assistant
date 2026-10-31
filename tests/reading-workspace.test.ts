@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CachedReadingFile, CachedWorkspace } from '../libs/reading/file-cache';
+import { cacheReadingFile } from '../libs/reading/file-cache';
 import type { ReadingImportSnapshot } from '../libs/reading/import-model';
 import type { ReadingDocument } from '../libs/reading/session';
 import { emptyReadingState } from '../libs/reading/session';
@@ -45,6 +46,48 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('does not apply a default changed during an import to that in-flight import', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    const cacheFile = vi.mocked(cacheReadingFile);
+    const original = cacheFile.getMockImplementation()!;
+    cacheFile.mockImplementationOnce(async (...args) => {
+      const id = await original(...args);
+      workspace.setDefaultSyncMode('progress');
+      return id;
+    });
+    const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
+    await workspace.open([new File(['Original local import permission.'], 'in-flight.txt')]);
+    expect(workspace.defaultSyncMode).toBe('progress');
+    expect(view.files[0].reading.document.state.syncMode).toBe('local');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('applies the saved default only to newly imported files and preserves existing overrides', async () => {
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    const oldFile = new File(['Old private file.'], 'old.txt');
+    await workspace.open([oldFile]);
+    const oldId = view.files[0].id;
+    workspace.setDefaultSyncMode('progress');
+    expect(view.files[0].reading.document.state.syncMode).toBe('local');
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      const payload = JSON.parse(init!.body as string);
+      return Response.json({ document: url === '/api/reading/documents' ? { ...payload, revision: 0 } : { revision: payload.revision + 1, state: payload.state } });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    await workspace.open([new File(['New file with explicit default permission.'], 'new.txt')]);
+    await workspace.flushAll();
+    expect(view.files.find(file => file.name === 'new.txt')!.reading.document.state.syncMode).toBe('progress');
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await workspace.close(oldId);
+    fetcher.mockClear();
+    await workspace.open([oldFile]);
+    expect(view.files.find(file => file.name === 'old.txt')!.reading.document.state.syncMode).toBe('local');
+    expect(fetcher).not.toHaveBeenCalled();
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });
+    expect(workspace.defaultSyncMode).toBe('progress');
+  });
   it('uploads the device snapshot and original only after full sync is enabled', async () => {
     workspace.dispose();
     workspace = new ReadingWorkspace(value => { view = value; }, { accountId: 'account-a' });

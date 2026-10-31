@@ -7,6 +7,40 @@ test.beforeEach(async ({ page }) => {
   } }));
 });
 
+test('default sync setting persists and affects future imports without changing existing files', async ({ page }) => {
+  const bodies: Record<string, unknown>[] = [];
+  await page.route('**/api/reading/documents', async route => {
+    const body = route.request().postDataJSON(); bodies.push(body);
+    await route.fulfill({ json: { document: { ...body, revision: 0 } } });
+  });
+  await page.route('**/api/reading/documents/*', async route => {
+    const body = route.request().postDataJSON(); bodies.push(body);
+    await route.fulfill({ json: { document: { revision: body.revision + 1, state: body.state }, persisted: true } });
+  });
+  await page.goto('/en');
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'existing.txt', mimeType: 'text/plain', buffer: Buffer.from('Existing local file.') });
+  await expect(page.getByRole('tab', { name: 'existing.txt', exact: true })).toBeVisible();
+  await expect(page.getByTestId('reading-file').first()).toBeEnabled();
+  await expect(page.getByTestId('reading-save-state').getByRole('combobox')).toHaveValue('local');
+  await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Reading settings' });
+  await settings.getByLabel('Default sync for new files').selectOption('progress');
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByTestId('reading-save-state').getByRole('combobox')).toHaveValue('local');
+  expect(bodies).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'existing.txt', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Reading settings', exact: true }).click();
+  await expect(settings.getByLabel('Default sync for new files')).toHaveValue('progress');
+  await settings.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByTestId('reading-file').first().setInputFiles({ name: 'future.txt', mimeType: 'text/plain', buffer: Buffer.from('Future file with progress sync permission.') });
+  await expect.poll(() => bodies.length).toBe(2);
+  await expect(page.getByTestId('reading-save-state').getByRole('combobox')).toHaveValue('progress');
+  await page.getByRole('tab', { name: 'existing.txt', exact: true }).click();
+  await expect(page.getByTestId('reading-save-state').getByRole('combobox')).toHaveValue('local');
+});
+
 test('account file and card drafts survive reload without uploading reading data', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', request => { if (request.url().includes('/api/reading/')) requests.push(request.url()); });

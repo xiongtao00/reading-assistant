@@ -1475,6 +1475,14 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
 # Reading Assistant platform acceptance scenarios
 
+Default sync setting acceptance: an authenticated account starts with local-only
+imports; changing the default affects only later imports; an existing document
+retains its per-file choice after reload or reimport. The preference persists on
+the device, is isolated between accounts, and is unavailable to guests.
+Result (2026-10-31): the focused Next.js Chromium suite has 7 passing scenarios,
+including default persistence and preservation of existing per-document choices.
+The in-flight import race is additionally covered by a workspace unit test.
+
 Web account local-first verification (2026-10-31):
 `reading-local-account.spec.ts` passed 2 Chromium scenarios with an account
 session fixture: local file and card draft survive reload with no reading API

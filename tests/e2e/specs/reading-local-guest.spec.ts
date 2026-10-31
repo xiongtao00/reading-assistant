@@ -6,6 +6,7 @@ test('guest TXT import and restore never upload original bytes', async ({ page }
   const requests: string[] = [];
   page.on('request', request => { if (request.url().includes('/api/reading/')) requests.push(request.url()); });
   await page.goto('/en');
+  await expect(page.getByRole('button', { name: 'Reading settings', exact: true })).toHaveCount(0);
   await page.getByTestId('reading-file').first().setInputFiles({ name: 'private.txt', mimeType: 'text/plain', buffer: Buffer.from('Private device passage for offline reading.') });
   await expect(page.getByRole('tab', { name: 'private.txt', exact: true })).toBeVisible();
   await expect(page.locator('.pdf-pane')).toContainText('Private device passage for offline reading.');

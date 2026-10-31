@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Square, Sparkles, X } from "lucide-react";
+import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Settings, Square, Sparkles, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { PdfViewer } from "@/components/reading/pdf-viewer";
 import { useTranslation } from "@/hooks/use-translation";
@@ -11,6 +11,7 @@ import { completeWebUrl } from "@libs/reading/web-url";
 
 import { AnswerInput } from "@/components/reading/answer-input";
 import { authClientReact } from '@libs/auth/authClient';
+import type { ReadingSyncMode } from '@libs/reading/preferences';
 import { SelectionMenu } from "@/components/reading/selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = dynamic(() => import("@/components/reading/reading-markdown").then(module => module.ReadingMarkdown));
@@ -26,6 +27,9 @@ export default function Home() {
   const manager = useRef<ReadingWorkspace | null>(null);
   const [webUrl, setWebUrl] = useState('');
   const [cloudLibraryOpen, setCloudLibraryOpen] = useState(false);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [defaultSyncMode, setDefaultSyncMode] = useState<ReadingSyncMode>('local');
+  const [settingsError, setSettingsError] = useState(false);
   const [webOptionsId, setWebOptionsId] = useState<string | null>(null);
   const webOptionsDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (webOptionsId && !webOptionsDialog.current?.open) webOptionsDialog.current?.showModal(); }, [webOptionsId]);
@@ -80,6 +84,7 @@ export default function Home() {
     if (sessionPending) return;
     setWorkspace(emptyWorkspace());
     const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId, accountId }); manager.current = controller;
+    settingsDialog.current?.close(); setSettingsError(false); setDefaultSyncMode(controller.defaultSyncMode);
     void controller.restore();
     const flush = () => { void controller.flushAll(); };
     const leave = (event: BeforeUnloadEvent) => {
@@ -123,9 +128,22 @@ export default function Home() {
     <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
       <button type="button" className="upload-button reading-icon-action" aria-label={text.cloudLibrary} title={text.cloudLibrary} disabled={loading} onClick={() => setCloudLibraryOpen(true)}><Cloud size={16}/></button>
+      {accountId && <button type="button" className="upload-button reading-icon-action" aria-label={text.readingSettings} title={text.readingSettings} onClick={() => settingsDialog.current?.showModal()}><Settings size={16}/></button>}
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
     </header>
     {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
+    <dialog className="reading-web-dialog" ref={settingsDialog} aria-labelledby="reading-settings-title">
+      <div><h2 id="reading-settings-title">{text.readingSettings}</h2>
+        <label htmlFor="reading-default-sync">{text.defaultFileSync}</label>
+        <select id="reading-default-sync" value={defaultSyncMode} disabled={!accountId} onChange={event => {
+          try { const mode = event.target.value as ReadingSyncMode; manager.current?.setDefaultSyncMode(mode); setDefaultSyncMode(mode); setSettingsError(false); }
+          catch { setSettingsError(true); }
+        }}><option value="local">{text.syncLocal}</option><option value="progress">{text.syncProgress}</option><option value="full">{text.syncFull}</option></select>
+        <p>{text.defaultFileSyncHint}</p>
+        {settingsError && <p role="alert">{text.cacheUnavailable}</p>}
+        <button type="button" onClick={() => settingsDialog.current?.close()}>{text.settingsDone}</button>
+      </div>
+    </dialog>
     <dialog className="reading-web-dialog" ref={webDialog} aria-labelledby="reading-web-dialog-title">
       <form onSubmit={event => { event.preventDefault();
         const input = event.currentTarget.querySelector('input')!;

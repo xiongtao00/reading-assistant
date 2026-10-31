@@ -30,13 +30,14 @@ export function LoginForm({
 
   const { loginFormSchema } = createValidators(tWithParams);
 
-  type FormData = z.infer<typeof loginFormSchema>;
+  type FormInput = z.input<typeof loginFormSchema>;
+  type FormData = z.output<typeof loginFormSchema>;
 
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting }
-  } = useForm<FormData>({
+  } = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(loginFormSchema),
     defaultValues: { email: '', password: '', remember: true },
     mode: 'onBlur',

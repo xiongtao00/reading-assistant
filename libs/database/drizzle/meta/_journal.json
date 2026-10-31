@@ -43,6 +43,34 @@
       "when": 1793244008569,
       "tag": "0005_reading_web",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793448000006,
+      "tag": "0006_reading_sync_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1793448000007,
+      "tag": "0007_reading_trash",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1793448000008,
+      "tag": "0008_reading_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793448000009,
+      "tag": "0009_reading_versions",
+      "breakpoints": true
     }
   ]
 }

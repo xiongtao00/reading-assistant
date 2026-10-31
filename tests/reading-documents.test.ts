@@ -5,20 +5,33 @@ vi.mock('@libs/database', async () => {
   const tables = await import('../libs/database/schema/sqlite/reading');
   const sqlite = new Database(':memory:');
   sqlite.exec(`CREATE TABLE reading_document (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fingerprint TEXT NOT NULL, storage_key TEXT, title TEXT NOT NULL, format TEXT NOT NULL, state TEXT NOT NULL, sync_mode TEXT NOT NULL DEFAULT 'local', deleted_at INTEGER, purge_at INTEGER, revision INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE reading_document_version (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES reading_document(id) ON DELETE CASCADE, fingerprint TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(document_id, fingerprint));
     CREATE TABLE reading_import_snapshot (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, snapshot_id TEXT NOT NULL, parser_id TEXT NOT NULL, parser_version TEXT NOT NULL, model_version INTEGER NOT NULL, payload TEXT NOT NULL, created_at INTEGER NOT NULL);
     CREATE TABLE reading_web_page (document_id TEXT PRIMARY KEY REFERENCES reading_document(id) ON DELETE CASCADE, url TEXT NOT NULL, fetched_at TEXT NOT NULL, checked_at TEXT NOT NULL);
     CREATE TABLE reading_web_image (id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES reading_document(id) ON DELETE CASCADE, path TEXT NOT NULL, media_type TEXT NOT NULL, data TEXT NOT NULL);
     CREATE TABLE reading_card (id TEXT PRIMARY KEY, user_id TEXT, book_id TEXT NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL, evaluation TEXT NOT NULL, created_at INTEGER NOT NULL);`);
-  return { db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
+  return { readingDocumentVersion: tables.readingDocumentVersion, db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
 import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
 import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
+import { ensureReadingVersion } from '../libs/reading/versions.server';
 const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
 beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
+  it('creates immutable content versions without duplicates and checks ownership', async () => {
+    const document = await openReadingDocument('user:versions', fingerprint, 'book.pdf', 'pdf');
+    const results = await Promise.all(Array.from({ length: 4 }, () => ensureReadingVersion('user:versions', document.id, fingerprint)));
+    expect(new Set(results.map(version => version?.id)).size).toBe(1);
+    const changed = await ensureReadingVersion('user:versions', document.id, fileFingerprint(new TextEncoder().encode('new version')));
+    expect(changed?.id).not.toBe(results[0]?.id);
+    expect(changed?.documentId).toBe(document.id);
+    expect(await ensureReadingVersion('user:stranger', document.id, fingerprint)).toBeNull();
+    await trashReadingDocument('user:versions', document.id);
+    expect(await ensureReadingVersion('user:versions', document.id, fingerprint)).toBeNull();
+  });
   it('moves documents to a 30-day trash window and restores them without losing state', async () => {
     const document = await openReadingDocument('user:trash', fingerprint, 'trash.pdf', 'pdf');
     const now = new Date('2026-01-01T00:00:00.000Z');
@@ -32,6 +45,7 @@ describe('owner-scoped reading documents', () => {
     const document = await openReadingDocument('user:purge', fingerprint, 'purge.pdf', 'pdf');
     const now = new Date('2026-01-01T00:00:00.000Z');
     await trashReadingDocument('user:purge', document.id, now);
+    expect(await restoreReadingDocument('user:purge', document.id, new Date('2026-01-31T00:00:00.000Z'))).toBe(false);
     expect(await purgeExpiredReadingDocuments(new Date('2026-01-31T00:00:01.000Z'))).toContain(document.id);
     expect(await getReadingDocument('user:purge', document.id)).toBeNull();
   });

@@ -4,6 +4,7 @@ import { documentId, fileFingerprint, findReadingDocumentByFingerprint, getReadi
 import { readingConfig, readingFormat } from "@libs/reading/session";
 import { readingOwner, allowReadingWrite, readingJson } from "@/components/reading/server-owner";
 import { parseReadingImport } from "@libs/reading/import-parser.server";
+import { ensureReadingVersion } from '@libs/reading/versions.server';
 
 export const runtime = "nodejs";
 
@@ -43,7 +44,9 @@ export async function POST(request: Request) {
   const imported = owner.scope === 'account' && saved.state.syncMode === 'local'
     ? createReadingImportSnapshot(saved.id, source, content)
     : await saveReadingImport(owner.id, saved.id, source, content);
-  const document = { ...saved, import: { snapshotId: imported.snapshotId, modelVersion: imported.modelVersion, parser: imported.parser } };
+  const version = owner.scope === 'account' && saved.state.syncMode !== 'local'
+    ? await ensureReadingVersion(owner.id, saved.id, fingerprint) : null;
+  const document = { ...saved, ...(version ? { contentVersionId: version.id } : {}), import: { snapshotId: imported.snapshotId, modelVersion: imported.modelVersion, parser: imported.parser } };
   return readingJson({ status: "ready", document, snapshot: imported, scope: owner.scope });
   } catch (error) {
     if (error instanceof ReadingParseError) return readingJson({ code: error.code }, 422);

@@ -1,5 +1,5 @@
 import { InferSelectModel, InferInsertModel } from "drizzle-orm";
-import { pgTable, text, timestamp, jsonb, integer, index } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, jsonb, integer, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { user } from "./user";
 export const readingBook = pgTable("reading_book", { id: text("id").primaryKey(), userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }), title: text("title").notNull(), format: text("format").notNull(), paragraphs: jsonb("paragraphs").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull() });
 export const readingCard = pgTable("reading_card", { id: text("id").primaryKey(), userId: text("user_id").references(() => user.id, { onDelete: "cascade" }), bookId: text("book_id").notNull(), question: text("question").notNull(), answer: text("answer").notNull(), evaluation: jsonb("evaluation").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull() });
@@ -13,6 +13,11 @@ export const readingDocument = pgTable("reading_document", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const readingDocumentVersion = pgTable("reading_document_version", {
+  id: text("id").primaryKey(), documentId: text("document_id").notNull().references(() => readingDocument.id, { onDelete: "cascade" }),
+  fingerprint: text("fingerprint").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, table => [uniqueIndex("reading_document_version_content_idx").on(table.documentId, table.fingerprint)]);
 
 // One immutable import per file identity. A future refreshed web document gets a new identity.
 export const readingImportSnapshot = pgTable("reading_import_snapshot", {

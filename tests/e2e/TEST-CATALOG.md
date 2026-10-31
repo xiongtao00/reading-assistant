@@ -1473,3 +1473,30 @@ E2E_SKIP_CLEANUP=true E2E_BASE_URL=http://localhost:7002 pnpm exec playwright te
 验收：工具栏和空态的 Markdown 文件夹入口均只显示文件夹图标，保留悬停提示、可访问名称及目录导入/补图功能。
 
 结果（2026-10-30）：通过。截图走查确认工具栏和空态文件夹入口仅显示图标，实际点击打开目录选择器并成功加载相对路径本地图片；2 项 Markdown 文件夹补图/恢复及无 Markdown 目录提示 Chromium E2E 通过。三端 typecheck/build 通过，保留既有非阻断构建警告。沿用仅 Next 阅读器范围，无 Nuxt/TanStack 阅读 E2E，无数据/API/计费改动。
+# Reading Assistant platform acceptance scenarios
+
+## Reader permissions and synchronization
+
+- A guest can open a local file or URL, browse its directory, and change zoom.
+- A guest attempting to ask a question, create a card, add a mark, save
+  progress, or enable sync sees a login requirement and no write is made.
+- An authenticated user can choose local, progress, or full sync for one
+  document; changing the setting takes effect immediately.
+- A full-sync document uploads the original only after the user enables full
+  sync, and another authenticated device can download it only when it has
+  permission for the same document.
+- A document deleted from cloud storage enters a 30-day recoverable trash;
+  restoring it makes it available again without deleting the local device copy.
+- Two devices importing byte-identical files for the same account resolve to
+  one document by SHA-256 content fingerprint.
+
+## Native platform acceptance scenarios
+
+- iPhone and iPad can import a file through the system picker and share a URL
+  into the reader.
+- iPhone and iPad can complete login in the system browser and return only via
+  the registered app callback.
+- macOS can open and drag a local file, use keyboard zoom/navigation, and keep
+  the local file available while offline.
+- PDF selection works with touch on iPad/iPhone and mouse/trackpad on macOS;
+  text input uses the system keyboard and preserves the current draft.

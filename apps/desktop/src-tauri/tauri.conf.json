@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Reading Assistant",
+  "version": "0.1.0",
+  "identifier": "com.readingassistant.app",
+  "build": {
+    "frontendDist": "../../next-app/.next",
+    "devUrl": "http://localhost:3000"
+  },
+  "app": { "windows": [{ "title": "Reading Assistant", "width": 1280, "height": 900 }] },
+  "bundle": { "active": true, "targets": ["app", "dmg"] }
+}

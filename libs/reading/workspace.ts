@@ -407,7 +407,8 @@ export class ReadingWorkspace {
     try {
       await file.session.flush(); if (!valid()) return;
       if (file.session.dirty) { file.view.answerError = { cardId: id, code: 'saveBeforeAnswer' }; return; }
-      const response = await fetch('/api/reading/answer', { method: 'POST', signal: file.answerController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ documentId: file.view.id, cardId: id }) });
+      const input = file.session.document.state.syncMode === 'local' ? { question: card.question, sourceText: card.sourceText } : { documentId: file.view.id, cardId: id };
+      const response = await fetch('/api/reading/answer', { method: 'POST', signal: file.answerController.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
       const data = await response.json(); if (!valid()) return;
       if (!response.ok || typeof data.answer !== 'string' || !data.answer.trim()) { file.view.answerError = { cardId: id, code: data.code === 'login_required' ? 'loginRequired' : data.code === 'ai_unavailable' ? 'aiUnavailable' : 'answerFailed' }; return; }
       const state = file.session.document.state;

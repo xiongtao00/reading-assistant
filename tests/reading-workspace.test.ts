@@ -45,6 +45,22 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('answers a local-only card without uploading that card or requiring a cloud record', async () => {
+    docs[0].state.syncMode = 'local';
+    await workspace.open([files()[0]]);
+    workspace.selection('A private selected passage.', 1, 0);
+    const cardId = workspace.createAskCard()!;
+    workspace.updateCard(cardId, { question: 'What does this mean?' });
+    const fetcher = vi.mocked(fetch);
+    fetcher.mockClear();
+    await workspace.answerCard(cardId);
+    await workspace.flushAll();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0][0]).toBe('/api/reading/answer');
+    expect(JSON.parse(fetcher.mock.calls[0][1]!.body as string)).toEqual({ question: 'What does this mean?', sourceText: 'A private selected passage.' });
+    expect(view.files[0].reading.document.state.cards[0].referenceAnswer).toBe('grounded answer');
+    expect(view.files[0].reading.status).toBe('local');
+  });
   it('opens and restores guest text entirely on device with the network unavailable', async () => {
     workspace.dispose();
     const fetcher = vi.fn(() => { throw new Error('network unavailable'); });

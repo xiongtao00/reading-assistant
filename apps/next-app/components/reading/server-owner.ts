@@ -8,7 +8,7 @@ import { eq } from 'drizzle-orm';
 import { readingConfig } from '@libs/reading/session';
 import { isReadingNativeOrigin } from '@libs/reading/native-origin';
 
-async function mobileAccount(request: Request) {
+export async function readingMobileAccount(request: Request) {
   const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
   return bearer ? resolveMobileSession(bearer, async id => {
     const rows = await db.select({ userId: sessionTable.userId, expiresAt: sessionTable.expiresAt }).from(sessionTable).where(eq(sessionTable.id, id)).limit(1);
@@ -19,7 +19,7 @@ async function mobileAccount(request: Request) {
 export async function readingOwner(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const };
-  const mobile = await mobileAccount(request);
+  const mobile = await readingMobileAccount(request);
   if (mobile) return { id: `user:${mobile.userId}`, scope: 'account' as const };
   const jar = await cookies();
   let token = jar.get(readingConfig.guestCookie)?.value;
@@ -33,7 +33,7 @@ export async function readingOwner(request: Request) {
 export async function readingAccount(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const, user: session.user };
-  const mobile = await mobileAccount(request);
+  const mobile = await readingMobileAccount(request);
   return mobile ? { id: `user:${mobile.userId}`, scope: 'account' as const, user: { id: mobile.userId } } : null;
 }
 export async function requireReadingAccount(request: Request) {

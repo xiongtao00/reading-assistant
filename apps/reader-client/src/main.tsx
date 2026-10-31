@@ -31,6 +31,8 @@ function ReaderApplication() {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
     let securePlatform: ReadingPlatform | null = null;
+    let verifiedAccountId: string | undefined;
+    let renewing = false;
     const previousFetch = window.fetch;
     const checkAccount = async (value: string | null) => {
       const current = ++generation.current;
@@ -45,7 +47,7 @@ function ReaderApplication() {
         const data = await resolveNativeReadingAccount(window.fetch, offline);
         if (!disposed && current === generation.current) {
           if (!data.offline) await securePlatform?.saveCredential?.('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: value, apiOrigin: origin }));
-          if (!disposed && current === generation.current) { setAccountId(data.accountId); setAuthError(false); }
+          if (!disposed && current === generation.current) { verifiedAccountId = data.accountId; setAccountId(data.accountId); setAuthError(false); }
         }
       } catch {
         if (!disposed && current === generation.current) { credential.current = null; setAuthError(true); }
@@ -53,6 +55,32 @@ function ReaderApplication() {
         if (!disposed && current === generation.current) setSessionPending(false);
       }
     };
+    const renew = async () => {
+      const previous = credential.current;
+      if (disposed || renewing || !previous || !verifiedAccountId) return;
+      const current = generation.current;
+      renewing = true;
+      try {
+        const response = await window.fetch('/api/reading/account/refresh', { method: 'POST', signal: AbortSignal.timeout(15000) });
+        if (disposed || current !== generation.current || credential.current !== previous) return;
+        if (response.status === 401) {
+          credential.current = null; setAccountId(undefined); setAuthError(true);
+          return;
+        }
+        if (!response.ok) return;
+        const data = await response.json() as { credential?: string; accountId?: string };
+        if (data.accountId !== verifiedAccountId || typeof data.credential !== 'string' || !data.credential || data.credential.length > 4096) return;
+        if (disposed || current !== generation.current || credential.current !== previous) return;
+        await securePlatform?.saveCredential?.('mobile-reading-credential', data.credential);
+        if (disposed || current !== generation.current || credential.current !== previous) return;
+        await securePlatform?.saveCredential?.('mobile-reading-identity', JSON.stringify({ version: 1, accountId: verifiedAccountId, credential: data.credential, apiOrigin: apiOrigin || location.origin }));
+        if (!disposed && current === generation.current && credential.current === previous) credential.current = data.credential;
+      } catch { /* Network loss leaves local reading available; retry on reconnect. */ }
+      finally { renewing = false; }
+    };
+    const reconnect = () => { void renew(); };
+    const timer = window.setInterval(reconnect, 120000);
+    window.addEventListener('online', reconnect);
     void createCapacitorPlatform().then(async platform => {
       if (disposed || !platform) { if (!disposed) setSessionPending(false); return; }
       setReadingPlatform(platform);
@@ -68,7 +96,7 @@ function ReaderApplication() {
         if (!disposed && !callbackReceived) await checkAccount(stored || null);
       } catch { if (!disposed) setSessionPending(false); }
     }).catch(() => { if (!disposed) { setSessionPending(false); setAuthError(true); } });
-    return () => { disposed = true; generation.current++; unsubscribe?.(); credential.current = null; window.fetch = previousFetch; };
+    return () => { disposed = true; generation.current++; unsubscribe?.(); window.clearInterval(timer); window.removeEventListener('online', reconnect); credential.current = null; window.fetch = previousFetch; };
   }, [apiOrigin]);
 
   async function login() {

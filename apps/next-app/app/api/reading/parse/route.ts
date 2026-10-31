@@ -1,6 +1,6 @@
 import { createReadingImportSnapshot, getReadingImport, saveReadingImport } from '@libs/reading/imports';
 import { ReadingParseError } from "@libs/reading/text-parser";
-import { documentId, fileFingerprint, findReadingDocumentByFingerprint, getReadingDocument, openReadingDocument } from "@libs/reading/documents";
+import { documentId, fileFingerprint, findReadingDocumentByFingerprint, getReadingDocument, openReadingDocument, setReadingStorageKey } from "@libs/reading/documents";
 import { readingConfig, readingFormat } from "@libs/reading/session";
 import { readingOwner, allowReadingWrite, readingJson } from "@/components/reading/server-owner";
 import { parseReadingImport } from "@libs/reading/import-parser.server";
@@ -34,6 +34,11 @@ export async function POST(request: Request) {
   const content = await parseReadingImport(bytes, format, name);
   if (!content.blocks.length) return readingJson({ code: "no_text" }, 422);
   const saved = await openReadingDocument(owner.id, fingerprint, name, format);
+  if (owner.scope === 'account' && saved.state.syncMode === 'full' && !saved.storageKey) {
+    const { storage } = await import('@libs/storage');
+    const upload = await storage.uploadFile({ file: Buffer.from(bytes), fileName: fingerprint, contentType: file.type || 'application/octet-stream', folder: `reading/${owner.id}/${saved.id}` });
+    await setReadingStorageKey(owner.id, saved.id, upload.key);
+  }
   const source = { kind: 'file' as const, name, format, fingerprint, mediaType: file.type || 'application/octet-stream', byteLength: file.size };
   const imported = owner.scope === 'account' && saved.state.syncMode === 'local'
     ? createReadingImportSnapshot(saved.id, source, content)

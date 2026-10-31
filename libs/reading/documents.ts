@@ -12,7 +12,7 @@ export const documentId = (ownerId: string, fingerprint: string, format?: Readin
 const owned = (ownerId: string, id: string, includeDeleted = false) => and(eq(readingDocument.ownerId, ownerId), eq(readingDocument.id, id), ...(includeDeleted ? [] : [isNull(readingDocument.deletedAt)]));
 function present(row: typeof readingDocument.$inferSelect): ReadingDocument {
   const state = readingStateSchema.parse(row.state);
-  return { id: row.id, title: row.title, fingerprint: row.fingerprint, format: row.format as ReadingFormat, revision: row.revision, state };
+  return { id: row.id, title: row.title, fingerprint: row.fingerprint, storageKey: row.storageKey, format: row.format as ReadingFormat, revision: row.revision, state };
 }
 export async function getReadingDocument(ownerId: string, id: string) {
   const [row] = await db.select().from(readingDocument).where(owned(ownerId, id)).limit(1);
@@ -65,6 +65,10 @@ export async function saveReadingDocument(ownerId: string, id: string, revision:
     .where(and(owned(ownerId, id), eq(readingDocument.revision, revision))).returning();
   if (row) return { status: 'saved' as const, document: present(row) };
   return { status: (await getReadingDocument(ownerId, id)) ? 'conflict' as const : 'missing' as const };
+}
+export async function setReadingStorageKey(ownerId: string, id: string, storageKey: string) {
+  const [row] = await db.update(readingDocument).set({ storageKey, updatedAt: new Date() }).where(owned(ownerId, id)).returning({ id: readingDocument.id });
+  return Boolean(row);
 }
 export async function listReadingDocuments(ownerId: string) {
   const rows = await db.select().from(readingDocument).where(eq(readingDocument.ownerId, ownerId));

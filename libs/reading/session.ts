@@ -34,7 +34,7 @@ export const readingStateSchema = z.object({
 export type ReadingCard = z.infer<typeof readingCardSchema>;
 export type ReadingState = z.infer<typeof readingStateSchema>;
 export type ReadingDocument = {
-  id: string; title: string; fingerprint: string; format: ReadingFormat;
+  id: string; title: string; fingerprint: string; storageKey?: string | null; format: ReadingFormat;
   revision: number; import?: ReadingImportSummary; state: ReadingState;
 };
 export const emptyReadingState = (): ReadingState => ({ cards: [], currentPage: 1, scale: 1.25 });

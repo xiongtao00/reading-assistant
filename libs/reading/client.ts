@@ -19,6 +19,7 @@ export function createReadingClient(options: ReadingClientOptions = {}) {
     listDocuments: () => request<{ books: ReadingDocument[] }>('/api/reading/books'),
     getDocument: (id: string, snapshot = false) => request<{ document: ReadingDocument; snapshot?: unknown }>(`/api/reading/documents/${encodeURIComponent(id)}${snapshot ? '?snapshot=1' : ''}`),
     saveDocument: (id: string, revision: number, state: ReadingState) => request<{ document: ReadingDocument; persisted?: boolean }>(`/api/reading/documents/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, state }) }),
+    uploadOriginal: (id: string, file: Blob) => request<{ storageKey: string; size: number }>(`/api/reading/documents/${encodeURIComponent(id)}/file`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
     trashDocument: (id: string) => request<{ status: 'trashed'; restoreDays: number }>(`/api/reading/documents/${encodeURIComponent(id)}/trash`, { method: 'DELETE' }),
     restoreDocument: (id: string) => request<{ status: 'restored' }>(`/api/reading/documents/${encodeURIComponent(id)}/trash`, { method: 'POST' }),
   };

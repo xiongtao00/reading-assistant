@@ -22,9 +22,12 @@ final class ShareViewController: UIViewController {
             guard let self, let url, error == nil else { self?.finish(); return }
             do {
                 let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: self.appGroup)
-                let directory = container?.appendingPathComponent("Incoming", isDirectory: true)
-                try FileManager.default.createDirectory(at: directory!, withIntermediateDirectories: true)
-                let destination = directory!.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
+                guard let container else { self.finish(); return }
+                let directory = container.appendingPathComponent("Incoming", isDirectory: true)
+                let values = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+                guard values.isRegularFile == true, let size = values.fileSize, size <= 50 * 1024 * 1024 else { self.finish(); return }
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let destination = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
                 try FileManager.default.copyItem(at: url, to: destination)
                 var components = URLComponents(string: "readingassistant://share/")!
                 components.queryItems = [

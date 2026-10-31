@@ -7,6 +7,9 @@ describe('mobile reading credential', () => {
     const token = createMobileCredential('user-1', 1000);
     expect(verifyMobileCredential(token, 1001)).toEqual({ userId: 'user-1', expiresAt: 1300 });
     expect(verifyMobileCredential(token, 1301)).toBeNull();
+    expect(verifyMobileCredential(token, 1300)).toBeNull();
+    expect(verifyMobileCredential(`${token}.extra`, 1001)).toBeNull();
+    expect(verifyMobileCredential(`${token.split('.')[0]}.${'é'.repeat(43)}`, 1001)).toBeNull();
     vi.unstubAllEnvs();
   });
 

@@ -15,12 +15,15 @@ export function createMobileCredential(userId: string, now = Math.floor(Date.now
 }
 
 export function verifyMobileCredential(value: string, now = Math.floor(Date.now() / 1000)) {
-  const [body, signature] = value.split('.');
-  if (!body || !signature || signature.length !== 43) return null;
+  if (value.length > 4096) return null;
+  const parts = value.split('.');
+  if (parts.length !== 2) return null;
+  const [body, signature] = parts;
+  if (!body || !/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]{43}$/.test(signature)) return null;
   const expected = sign(body);
   if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
   try {
     const payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as { sub?: string; exp?: number; aud?: string };
-    return payload.aud === 'reading-client' && typeof payload.sub === 'string' && !!payload.sub && typeof payload.exp === 'number' && payload.exp >= now ? { userId: payload.sub, expiresAt: payload.exp } : null;
+    return payload.aud === 'reading-client' && typeof payload.sub === 'string' && !!payload.sub && Number.isSafeInteger(payload.exp) && payload.exp! > now ? { userId: payload.sub, expiresAt: payload.exp! } : null;
   } catch { return null; }
 }

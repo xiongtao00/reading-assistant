@@ -8,6 +8,7 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import { setReadingPlatform } from '@libs/reading/platform';
 import { createCapacitorPlatform } from './capacitor-platform';
+import { isReadingAuthRequest } from '@libs/reading/auth-request';
 
 const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
 if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
@@ -22,10 +23,10 @@ void createCapacitorPlatform().then(async platform => {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init = {}) => {
     const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
-    if (!url.includes('/api/reading/')) return nativeFetch(input, init);
+    if (!isReadingAuthRequest(url, location.href)) return nativeFetch(input, init);
     const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
     if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${credential}`);
-    return nativeFetch(input, { ...init, headers });
+    return nativeFetch(input, { ...init, headers, redirect: 'error' });
   };
 });
 createRoot(document.getElementById('root')!).render(

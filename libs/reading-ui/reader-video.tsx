@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Play } from 'lucide-react';
 import { ReaderImage } from './reader-image';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 import type { ReadingBlock } from '@libs/reading/content';
 export function ReaderVideo({ video, documentId, urls }: { video: NonNullable<ReadingBlock['video']>; documentId: string; urls: Record<string, string> }) {
   const { t } = useTranslation(); const text = t.readingRecord;

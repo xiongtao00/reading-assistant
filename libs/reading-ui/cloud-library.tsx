@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createReadingClient, type ReadingCloudEntry, type ReadingTrashEntry } from '@libs/reading/client';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 
 export function CloudLibrary({ onOpen, onClose, onTrash }: { onOpen: (id: string) => void; onClose: () => void; onTrash: (id: string) => void }) {
   const { t } = useTranslation();

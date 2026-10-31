@@ -1,0 +1,6 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Georgia, serif; }
+button, input, textarea, select { font: inherit; }
+.simple-reader { min-height: 100dvh; }
+.simple-header { padding-top: env(safe-area-inset-top); height: calc(58px + env(safe-area-inset-top)); flex-basis: calc(58px + env(safe-area-inset-top)); }
+.reading-file-bar { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }

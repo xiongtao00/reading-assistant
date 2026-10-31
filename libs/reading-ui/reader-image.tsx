@@ -1,7 +1,7 @@
 "use client";
 import { useState } from 'react';
 import { readingImageSource, resolveReadingImagePath, type ReadingImage } from '@libs/reading/images';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 
 export function ReaderImage({ image, urls, basePath = '' }: { image: ReadingImage; urls: Record<string, string>; basePath?: string }) {
   const { t } = useTranslation();

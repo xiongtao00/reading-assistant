@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 export function SelectionMenu({ point, marked, busy, dismiss, action }: { point: { x: number; y: number }; marked: boolean; busy: boolean; dismiss: () => void; action: (value: 'mark' | 'ask' | 'quiz') => void }) {
   const { t } = useTranslation(), root = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: point.x, top: point.y + 10 });

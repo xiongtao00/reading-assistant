@@ -4,9 +4,28 @@
   "version": "0.1.0",
   "identifier": "com.readingassistant.app",
   "build": {
-    "frontendDist": "../../next-app/.next",
-    "devUrl": "http://localhost:3000"
+    "beforeBuildCommand": "pnpm --dir ../reader-client build",
+    "beforeDevCommand": "pnpm --dir ../reader-client dev",
+    "frontendDist": "../../reader-client/dist",
+    "devUrl": "http://localhost:7004"
   },
-  "app": { "windows": [{ "title": "Reading Assistant", "width": 1280, "height": 900 }] },
-  "bundle": { "active": true, "targets": ["app", "dmg"] }
+  "app": {
+    "windows": [
+      {
+        "title": "Reading Assistant",
+        "width": 1280,
+        "height": 900
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "15.0"
+    }
+  }
 }

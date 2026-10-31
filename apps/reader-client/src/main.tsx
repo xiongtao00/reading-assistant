@@ -1,0 +1,19 @@
+import { createRoot } from 'react-dom/client';
+import { ReadingWorkspaceView } from '@libs/reading-ui/workspace-view';
+import { ReadingTranslationProvider } from '@libs/reading-ui/translation';
+import { en } from '../../../libs/i18n/locales/en';
+import { zhCN } from '../../../libs/i18n/locales/zh-CN';
+import '../../../libs/reading-ui/styles.css';
+import 'katex/dist/katex.min.css';
+import './styles.css';
+
+const translations = navigator.language.toLowerCase().startsWith('zh') ? zhCN : en;
+if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].includes(location.protocol)) {
+  void navigator.serviceWorker.register('/offline.js').catch(() => {});
+}
+document.documentElement.lang = translations === zhCN ? 'zh-CN' : 'en';
+createRoot(document.getElementById('root')!).render(
+  <ReadingTranslationProvider translations={translations}>
+    <ReadingWorkspaceView/>
+  </ReadingTranslationProvider>,
+);

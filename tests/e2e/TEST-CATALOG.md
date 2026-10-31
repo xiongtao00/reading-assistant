@@ -1540,3 +1540,10 @@ pending; these browser checks do not establish native readiness.
 - Export reading results without original bytes or full body; restore only with the matching original and account. Duplicate identical cards remain single; conflicting cards remain unchanged. Restore disables sync.
 - Cloud deletion requires a separate confirmation, removes the cloud entry, preserves local files and stops this device's sync. Cloud trash lists metadata only, offers restoration within 30 days, and excludes expired/other-account entries.
 - Verified: 267 unit tests, Next typecheck, and 9 focused Chromium scenarios pass (`reading-local-account.spec.ts`, `reading-local-guest.spec.ts`, `reading-cloud.spec.ts`). Native device verification remains outstanding.
+
+### Shared standalone reader and native resource packaging (2026-10-31)
+
+- Web and standalone hosts render the same workspace, viewers, cards, selection/zoom gestures and translations from `libs/reading-ui`.
+- Static app includes the PDF worker, parsers and math fonts. Cold reload offline restores local TXT/PDF without any API request; application-resource caching must never include API responses.
+- Capacitor and Tauri consume `reader-client/dist`. iOS SPM project is checked in; `sync:ios` builds and copies real assets. Apple unsigned compilation runs in the added workflow and remains unexecuted locally because full Xcode/Rust/Cargo are absent.
+- Verified: 267 unit tests; Next, standalone, Nuxt and TanStack typechecks; Next webpack and standalone production builds; 9 Web, 3 standalone and 5 PDF Chromium scenarios pass. These are not native PDF/share/IME/login acceptance results.

@@ -5,7 +5,7 @@ import type { SourceHighlight, SourceRange } from '@libs/reading/source-highligh
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ReaderOutline, type ReaderOutlineItem } from "./reader-outline";
 import { readPdfOutline } from "./pdf-outline";
-import { useTranslation } from "@/hooks/use-translation";
+import { useTranslation } from "./translation";
 import { zoomPdfAtPoint, type PdfZoomPoint } from "./pdf-zoom";
 import { attachPdfZoomGestures } from "./pdf-gestures";
 import { attachPdfPageRendering, type PdfRenderEntry } from "./pdf-renderer";

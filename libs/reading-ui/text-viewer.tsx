@@ -13,7 +13,7 @@ import { ReaderImage } from './reader-image';
 import { zoomTextAtPoint } from './text-zoom';
 import { attachReaderZoomGestures, type ReaderZoomPoint } from './reader-gestures';
 import type { ReadableContent, ReadingBlock } from '@libs/reading/text-parser';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 
 type Marker = { source: SourceHighlight; mode?: 'ask'; page: number; index: number; active: boolean; open?: boolean };
 type Props = {

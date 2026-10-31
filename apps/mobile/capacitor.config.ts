@@ -3,7 +3,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
   appId: 'com.readingassistant.app',
   appName: 'Reading Assistant',
-  webDir: '../next-app/.next',
+  webDir: '../reader-client/dist',
   server: {
     iosScheme: 'https',
   },

@@ -46,7 +46,10 @@
     "typecheck:nuxt": "turbo run typecheck --filter=@reading-assistant/nuxt-app",
     "typecheck:tanstack": "turbo run typecheck --filter=@reading-assistant/tanstack-app",
     "email:compile": "tsx libs/email/templates/compile.ts",
-    "email:test": "tsx libs/email/scripts.ts"
+    "email:test": "tsx libs/email/scripts.ts",
+    "dev:reader": "pnpm --filter @reading-assistant/reader-client dev",
+    "build:reader": "pnpm --filter @reading-assistant/reader-client build",
+    "test:e2e:reader": "playwright test --config=tests/e2e/reader-client.config.ts"
   },
   "keywords": [
     "saas",

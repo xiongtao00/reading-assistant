@@ -2,7 +2,7 @@
 import { Heart, MapPin, X } from 'lucide-react';
 import { ReadingMarkdown } from './reading-markdown';
 import type { ReadingCard } from '@libs/reading/session';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 export function ManualQuestionCard({ card, busy, error, onChange, onSubmit, onClose, onFavorite, onSource, onBlur, active }: { card: ReadingCard; busy: boolean; error?: string; onChange: (question: string) => void; onSubmit: () => void; onClose: () => void; onFavorite: () => void; onSource: () => void; onBlur: () => void; active: boolean }) {
   const { t } = useTranslation(), text = t.readingRecord;
   return <article data-testid="reading-card" data-mode="ask" data-card-id={card.id} id={`question-card-${card.id}`} className={`qa-card manual-question-card${active ? ' card-opening' : ''}`}>

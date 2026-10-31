@@ -1,0 +1,50 @@
+name: Reader Platforms
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  static-reader:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          BUILD_TIME: true
+      - run: pnpm build:reader
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reader-client
+          path: apps/reader-client/dist
+
+  apple-builds:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.4.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: pnpm install --frozen-lockfile
+        env:
+          BUILD_TIME: true
+      - run: pnpm --filter @reading-assistant/mobile sync:ios
+      - name: Compile iPhone and iPad simulator app
+        working-directory: apps/mobile/ios/App
+        run: xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Compile macOS reader
+        run: pnpm --filter @reading-assistant/desktop exec tauri build --no-bundle

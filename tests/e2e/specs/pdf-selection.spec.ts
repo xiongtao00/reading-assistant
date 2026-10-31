@@ -5,8 +5,8 @@ import path from 'node:path';
 
 const appRequire = createRequire(path.resolve('apps/next-app/package.json'));
 const pdfjs = readFileSync(appRequire.resolve('pdfjs-dist/build/pdf.mjs'), 'utf8');
-const css = readFileSync('apps/next-app/app/globals.css', 'utf8');
-const viewer = readFileSync('apps/next-app/components/reading/pdf-viewer.tsx', 'utf8');
+const css = readFileSync('libs/reading-ui/styles.css', 'utf8');
+const viewer = readFileSync('libs/reading-ui/pdf-viewer.tsx', 'utf8');
 
 test('PDF text selection and page zoom share coordinates without resizing the scrollport', async ({ page }) => {
   // Exercise the installed PDF.js TextLayer and production CSS without auth or a PDF upload.
@@ -53,12 +53,12 @@ test('PDF text selection and page zoom share coordinates without resizing the sc
     expect(value.hostWidth).toBe(result[0].hostWidth);
   }
   expect(viewer).not.toContain('transform: `scale(');
-  expect(viewer).toContain('wrapperRect.width / wrapper.offsetWidth');
+  expect(viewer).toContain('wrapperRect.width / startWrapper.offsetWidth');
 });
 
 test('PDF redraw resolution covers zoom and device pixel density', async ({ page }) => {
   const ts = await import('typescript');
-  const source = readFileSync('apps/next-app/components/reading/pdf-renderer.ts', 'utf8');
+  const source = readFileSync('libs/reading-ui/pdf-renderer.ts', 'utf8');
   const script = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace('export function', 'function');
   await page.setContent('<div class="pdf-canvas-viewer" style="width:500px;height:400px"><div class="pdf-page" style="width:750px;height:1000px"><canvas></canvas></div></div>');
   await page.addStyleTag({ content: css.replace(/^@import.*$/gm, '') });
@@ -99,7 +99,7 @@ test('PDF redraw resolution covers zoom and device pixel density', async ({ page
 
 test('rapid reader pinches synchronously cancel browser zoom, including at zoom limits', async ({ page }) => {
   const ts = await import('typescript');
-  const source = readFileSync('apps/next-app/components/reading/reader-gestures.ts', 'utf8');
+  const source = readFileSync('libs/reading-ui/reader-gestures.ts', 'utf8');
   const script = ts.transpileModule(source, { compilerOptions: {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
   } }).outputText.replace('export function', 'function');
@@ -164,7 +164,7 @@ test('rapid reader pinches synchronously cancel browser zoom, including at zoom 
 
 test('PDF rendering coalesces zoom, bounds concurrency, preserves old images and cancels disposed work', async ({ page }) => {
   const ts = await import('typescript');
-  const source = readFileSync('apps/next-app/components/reading/pdf-renderer.ts', 'utf8');
+  const source = readFileSync('libs/reading-ui/pdf-renderer.ts', 'utf8');
   const script = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace('export function', 'function');
   await page.setContent('<div id="root" style="width:500px;height:400px;overflow:auto"></div>');
   const result = await page.evaluate(async script => {
@@ -228,7 +228,7 @@ test('PDF rendering coalesces zoom, bounds concurrency, preserves old images and
 
 test('zoom anchors use page coordinates across mixed page sizes, padding and gaps', async ({ page }) => {
   const ts = await import('typescript');
-  const source = readFileSync('apps/next-app/components/reading/pdf-zoom.ts', 'utf8');
+  const source = readFileSync('libs/reading-ui/pdf-zoom.ts', 'utf8');
   const script = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText.replace('export function', 'function');
   await page.setContent('<div class="pdf-canvas-viewer" style="width:500px;height:400px"></div>');
   await page.addStyleTag({ content: css.replace(/^@import.*$/gm, '') });

@@ -1,7 +1,7 @@
 "use client";
 import { useId, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, PanelLeft } from 'lucide-react';
-import { useTranslation } from '@/hooks/use-translation';
+import { useTranslation } from './translation';
 export type ReaderOutlineItem = { id: string; label: string; level: number; target?: number };
 export function ReaderOutline({ items, current, navigate }: { items: ReaderOutlineItem[]; current: number; navigate: (target: number) => void }) {
   const { t } = useTranslation(); const text = t.readingRecord;

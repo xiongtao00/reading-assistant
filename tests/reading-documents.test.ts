@@ -21,6 +21,20 @@ const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
 const card = (): ReadingCard => ({ id: randomUUID(), createdAt: new Date().toISOString(), question: 'Same question', referenceAnswer: 'reference', sourceText: 'source', page: 2, top: 42, answer: 'draft', submitted: true, showReference: true, favorite: false, closed: true });
 beforeEach(async () => { await db.delete(readingWebImage); await db.delete(readingWebPage); await db.delete(readingImportSnapshot); await db.delete(readingDocument); await db.delete(readingCard); });
 describe('owner-scoped reading documents', () => {
+  it('revokes cloud snapshot and image access while a document is in trash', async () => {
+    const document = await openReadingDocument('user:deleted-assets', fingerprint, 'book.txt', 'txt');
+    await saveReadingImport('user:deleted-assets', document.id, { kind: 'file', name: 'book.txt', format: 'txt', fingerprint, mediaType: 'text/plain', byteLength: 4 }, { title: 'book', blocks: [{ id: 'p1', text: 'book', page: 1 }] });
+    await db.insert(readingWebImage).values({ id: `${document.id}:cover`, documentId: document.id, path: 'cover', mediaType: 'image/png', data: 'aGVsbG8=' });
+    expect(await getReadingImport('user:deleted-assets', document.id)).not.toBeNull();
+    expect(await getWebImage('user:deleted-assets', document.id, 'cover')).not.toBeNull();
+    const now = new Date();
+    await trashReadingDocument('user:deleted-assets', document.id, now);
+    expect(await getReadingImport('user:deleted-assets', document.id)).toBeNull();
+    expect(await getWebImage('user:deleted-assets', document.id, 'cover')).toBeNull();
+    await restoreReadingDocument('user:deleted-assets', document.id, now);
+    expect(await getReadingImport('user:deleted-assets', document.id)).not.toBeNull();
+    expect(await getWebImage('user:deleted-assets', document.id, 'cover')).not.toBeNull();
+  });
   it('creates immutable content versions without duplicates and checks ownership', async () => {
     const document = await openReadingDocument('user:versions', fingerprint, 'book.pdf', 'pdf');
     const results = await Promise.all(Array.from({ length: 4 }, () => ensureReadingVersion('user:versions', document.id, fingerprint)));

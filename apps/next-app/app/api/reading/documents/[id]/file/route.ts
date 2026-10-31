@@ -17,6 +17,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if (!document) return readingJson({ code: 'not_found' }, 404);
     if (document.state.syncMode !== 'full') return readingJson({ code: 'full_sync_required' }, 409);
     const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength > readingConfig.maxFileBytes) return readingJson({ code: 'file_too_large' }, 413);
     if (fileFingerprint(bytes) !== document.fingerprint) return readingJson({ code: 'content_mismatch' }, 409);
     const { storage } = await import('@libs/storage');
     const upload = await storage.uploadFile({ file: Buffer.from(bytes), fileName: document.fingerprint, contentType: request.headers.get('content-type') || 'application/octet-stream', folder: `reading/${owner.id}/${id}` });

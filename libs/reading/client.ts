@@ -20,6 +20,19 @@ export function createReadingClient(options: ReadingClientOptions = {}) {
     getDocument: (id: string, snapshot = false) => request<{ document: ReadingDocument; snapshot?: unknown }>(`/api/reading/documents/${encodeURIComponent(id)}${snapshot ? '?snapshot=1' : ''}`),
     saveDocument: (id: string, revision: number, state: ReadingState) => request<{ document: ReadingDocument; persisted?: boolean }>(`/api/reading/documents/${encodeURIComponent(id)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, state }) }),
     uploadOriginal: (id: string, file: Blob) => request<{ storageKey: string; size: number }>(`/api/reading/documents/${encodeURIComponent(id)}/file`, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream' }, body: file }),
+    async downloadOriginal(id: string, fingerprint: string): Promise<Blob> {
+      const signed = await request<{ url: string; expiresAt: string }>(`/api/reading/documents/${encodeURIComponent(id)}/file`);
+      const url = new URL(signed.url);
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('Invalid original download URL');
+      // Signed storage URLs authorize the download; never forward account credentials.
+      const response = await fetcher(url.href, { credentials: 'omit' });
+      if (!response.ok) throw Object.assign(new Error('Original download failed'), { status: response.status });
+      const blob = await response.blob();
+      const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+      const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      if (actual !== fingerprint) throw new Error('Original content fingerprint mismatch');
+      return blob;
+    },
     trashDocument: (id: string) => request<{ status: 'trashed'; restoreDays: number }>(`/api/reading/documents/${encodeURIComponent(id)}/trash`, { method: 'DELETE' }),
     restoreDocument: (id: string) => request<{ status: 'restored' }>(`/api/reading/documents/${encodeURIComponent(id)}/trash`, { method: 'POST' }),
   };

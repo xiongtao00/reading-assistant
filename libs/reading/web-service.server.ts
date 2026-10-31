@@ -1,7 +1,7 @@
 import { readWechatVideoSources } from './web-video.server';
 import { completeWebUrl } from './web-url';
 import { createHash } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { parseHTML } from 'linkedom';
 import { db, readingDocument, readingWebPage, readingWebImage } from '@libs/database';
 import { readingConfig } from '../../config/reading';
@@ -15,16 +15,16 @@ const hash = (value: string | Uint8Array) => createHash('sha256').update(value).
 export async function listWebVersions(ownerId: string, documentId: string) {
   const [page] = await db.select({ url: readingWebPage.url }).from(readingWebPage)
     .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
-    .where(and(eq(readingWebPage.documentId, documentId), eq(readingDocument.ownerId, ownerId))).limit(1);
+    .where(and(eq(readingWebPage.documentId, documentId), eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt))).limit(1);
   if (!page) return [];
   return db.select({ id: readingDocument.id, title: readingDocument.title, fetchedAt: readingWebPage.fetchedAt }).from(readingWebPage)
     .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
-    .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebPage.url, page.url))).orderBy(desc(readingWebPage.fetchedAt)).limit(100);
+    .where(and(eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt), eq(readingWebPage.url, page.url))).orderBy(desc(readingWebPage.fetchedAt)).limit(100);
 }
 export async function getWebImage(ownerId: string, documentId: string, path: string) {
   const [image] = await db.select({ mediaType: readingWebImage.mediaType, data: readingWebImage.data }).from(readingWebImage)
     .innerJoin(readingDocument, eq(readingWebImage.documentId, readingDocument.id))
-    .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebImage.documentId, documentId), eq(readingWebImage.id, `${documentId}:${path}`))).limit(1);
+    .where(and(eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt), eq(readingWebImage.documentId, documentId), eq(readingWebImage.id, `${documentId}:${path}`))).limit(1);
   return image ? { bytes: Buffer.from(image.data, 'base64'), type: image.mediaType } : null;
 }
 function decodeHtml(response: PublicResponse) {
@@ -70,7 +70,7 @@ export async function importWebPage(ownerId: string, input: { url?: string; docu
       // Opening an already imported URL uses its latest stored version. Only explicit refetch contacts the site.
       const [latest] = await db.select({ id: readingDocument.id }).from(readingWebPage)
         .innerJoin(readingDocument, eq(readingWebPage.documentId, readingDocument.id))
-        .where(and(eq(readingDocument.ownerId, ownerId), eq(readingWebPage.url, url))).orderBy(desc(readingWebPage.checkedAt)).limit(1);
+        .where(and(eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt), eq(readingWebPage.url, url))).orderBy(desc(readingWebPage.checkedAt)).limit(1);
       if (latest) {
         const document = await getReadingDocument(ownerId, latest.id), snapshot = await getReadingImport(ownerId, latest.id);
         if (document && snapshot) return { document, snapshot, versions: await listWebVersions(ownerId, latest.id), cached: true, unchanged: undefined };

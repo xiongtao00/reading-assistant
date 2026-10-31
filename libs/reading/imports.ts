@@ -1,6 +1,6 @@
 /** Server-side persistence for immutable normalized imports. Normalized snapshots store resource descriptors, never image bytes. */
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot } from '@libs/database';
 import { readingConfig } from '../../config/reading';
 import { ReadingParseError, type ReadableContent } from './text-parser';
@@ -9,14 +9,14 @@ import type { ReadingImportSnapshot, ReadingSource } from './import-model';
 export async function getReadingImport(ownerId: string, documentId: string) {
   const [row] = await db.select({ payload: readingImportSnapshot.payload }).from(readingImportSnapshot)
     .innerJoin(readingDocument, eq(readingImportSnapshot.documentId, readingDocument.id))
-    .where(and(eq(readingDocument.id, documentId), eq(readingDocument.ownerId, ownerId))).limit(1);
+    .where(and(eq(readingDocument.id, documentId), eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt))).limit(1);
   return row ? row.payload as ReadingImportSnapshot : null;
 }
 export async function saveReadingImport(ownerId: string, documentId: string, source: ReadingSource, content: ReadableContent) {
   const existing = await getReadingImport(ownerId, documentId);
   if (existing) return existing;
   const [owned] = await db.select({ id: readingDocument.id }).from(readingDocument)
-    .where(and(eq(readingDocument.id, documentId), eq(readingDocument.ownerId, ownerId))).limit(1);
+    .where(and(eq(readingDocument.id, documentId), eq(readingDocument.ownerId, ownerId), isNull(readingDocument.deletedAt))).limit(1);
   if (!owned) throw new Error('Import document not found');
   if (content.blocks.length > readingConfig.maxParagraphs || content.blocks.reduce((sum, block) => sum + block.text.length + (block.markdown?.length || 0), 0) > readingConfig.maxTextCharacters) throw new ReadingParseError('text_too_large');
   const resources = Object.entries(content.assets || {}).map(([path, asset]) => ({ path, mediaType: asset.type, byteLength: asset.bytes.byteLength, fingerprint: createHash('sha256').update(asset.bytes).digest('hex') }));

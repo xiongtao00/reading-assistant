@@ -7,6 +7,43 @@ const operation = (documentId: string, id: string) => ({
 });
 
 describe('ReadingSyncQueue', () => {
+  it('preserves edits made during upload and advances their acknowledged base', async () => {
+    const queue = new ReadingSyncQueue();
+    queue.enqueue(operation('doc', 'first'));
+    await queue.flush(async () => {
+      queue.enqueue(operation('doc', 'second'));
+      return { status: 'applied', revision: 1 };
+    });
+    expect(queue.snapshot()).toEqual([expect.objectContaining({ id: 'second', baseRevision: 1 })]);
+    await queue.flush(async sent => {
+      expect(sent.id).toBe('second');
+      expect(sent.baseRevision).toBe(1);
+      return { status: 'applied', revision: 2 };
+    });
+    expect(queue.size).toBe(0);
+  });
+
+  it.each(['conflict', 'retry', 'throw'] as const)('retains newer edits after %s', async outcome => {
+    const queue = new ReadingSyncQueue();
+    queue.enqueue(operation('doc', 'first'));
+    await queue.flush(async () => {
+      queue.enqueue(operation('doc', 'second'));
+      if (outcome === 'throw') throw new Error('offline');
+      return outcome === 'conflict' ? { status: 'conflict', revision: 4 } : { status: 'retry', error: 'offline' };
+    });
+    expect(queue.snapshot()).toEqual([expect.objectContaining({ id: 'second', baseRevision: 0 })]);
+  });
+
+  it('does not resurrect cleared work after an in-flight failure', async () => {
+    const queue = new ReadingSyncQueue();
+    queue.enqueue(operation('doc', 'first'));
+    await queue.flush(async () => {
+      queue.clear('doc');
+      throw new Error('offline');
+    });
+    expect(queue.size).toBe(0);
+  });
+
   it('coalesces pending changes for one document and removes applied work', async () => {
     const queue = new ReadingSyncQueue();
     queue.enqueue(operation('doc', 'first'));

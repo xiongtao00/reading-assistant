@@ -51,6 +51,15 @@ export class ReadingSyncQueue {
         if (!current || current.id !== operation.id) continue;
         try {
           const result = await transport({ ...current, attempts: current.attempts + 1 });
+          const latest = this.pending.get(current.documentId);
+          // The transport may finish after an edit, account cleanup or sync stop.
+          // Only acknowledge the operation it actually sent.
+          if (latest !== current) {
+            if (latest && result.status === 'applied' && latest.baseRevision === current.baseRevision) {
+              this.pending.set(current.documentId, { ...latest, baseRevision: result.revision });
+            }
+            continue;
+          }
           if (result.status === 'applied') this.pending.delete(current.documentId);
           else if (result.status === 'conflict') {
             this.pending.set(current.documentId, { ...current, attempts: current.attempts + 1 });
@@ -58,7 +67,9 @@ export class ReadingSyncQueue {
             this.pending.set(current.documentId, { ...current, attempts: current.attempts + 1 });
           }
         } catch (error) {
-          this.pending.set(current.documentId, { ...current, attempts: current.attempts + 1 });
+          if (this.pending.get(current.documentId) === current) {
+            this.pending.set(current.documentId, { ...current, attempts: current.attempts + 1 });
+          }
           return;
         }
       }

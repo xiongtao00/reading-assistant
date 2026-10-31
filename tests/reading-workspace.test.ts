@@ -45,6 +45,45 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('downloads and verifies a cloud original before showing its cards', async () => {
+    const blob = new Blob(['cloud original'], { type: 'application/pdf' });
+    const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+    docs[0].fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
+    docs[0].state.syncMode = 'full';
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ document: docs[0], scope: 'account' }))
+      .mockResolvedValueOnce(Response.json({ url: 'https://storage.test/original' }))
+      .mockResolvedValueOnce(new Response(blob)));
+    await workspace.openCloudDocument(ids[0]);
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0].scope).toBe('account');
+    expect(view.activeId).toBe(ids[0]);
+    expect(await cache.records.get(cache.pointer.ids[0])!.blob.text()).toBe('cloud original');
+  });
+  it('keeps reading results hidden when a cloud original fails verification', async () => {
+    docs[0].state.syncMode = 'full';
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ document: docs[0], scope: 'account' }))
+      .mockResolvedValueOnce(Response.json({ url: 'https://storage.test/original' }))
+      .mockResolvedValueOnce(new Response('different original')));
+    await workspace.openCloudDocument(ids[0]);
+    expect(view.files).toHaveLength(0);
+    expect(cache.records.size).toBe(0);
+    expect(view.error).toBe('restoreFailed');
+  });
+  it('retains local original bytes when the cloud document becomes unavailable', async () => {
+    await workspace.open([files()[0]]);
+    const cachedId = cache.pointer.ids[0];
+    workspace.dispose();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })));
+    workspace = new ReadingWorkspace(value => { view = value; });
+    await workspace.restore();
+    expect(view.files).toEqual([]);
+    expect(view.restoreFailed).toBe(true);
+    expect(cache.records.has(cachedId)).toBe(true);
+    expect(await cache.records.get(cachedId)!.blob.text()).toBe('a');
+    expect(cache.pointer.ids).toContain(cachedId);
+  });
   it('uses frozen blocks instead of reparsing text and binds new questions to the snapshot', async () => {
     docs[0].format = 'txt';
     snapshot = { documentId: ids[0], snapshotId: 'c'.repeat(64), modelVersion: 1, parser: { id: 'reading-txt', version: '1' }, createdAt: new Date().toISOString(), source: { kind: 'file', name: 'a.txt', format: 'txt', fingerprint: ids[0], mediaType: 'text/plain', byteLength: 4 }, content: { title: 'Frozen title', blocks: [{ id: 'p-1', paragraph: 1, text: 'Persisted original passage', kind: 'paragraph' }] }, resources: [] };

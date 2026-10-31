@@ -1,6 +1,7 @@
 import type { SourceRange } from './source-highlight';
 import { referenceFor, type ReadingImportSnapshot, type ReadingWebVersion } from './import-model';
 import { ReadingAutosave, type ReadingView } from './autosave';
+import { createReadingClient } from './client';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
 import { readingConfig, readingFormat } from './session';
@@ -162,6 +163,33 @@ export class ReadingWorkspace {
     if (shouldActivate()) this.activeId = document.id;
     try { this.persist(); } catch { managed.view.cacheWarning = true; }
   }
+  async openCloudDocument(id: string) {
+    if (this.busy || this.disposed) return;
+    if (this.files.has(id)) { this.select(id); return; }
+    const token = ++this.operation;
+    this.busy = true; this.error = null; this.emit();
+    try {
+      const client = createReadingClient();
+      const data = await client.getDocument(id, true);
+      if (!this.current(token)) return;
+      if (data.document.format === 'web') throw new Error('Use web version opening');
+      if (data.document.state.syncMode !== 'full') throw new Error('Original is not synced');
+      const blob = await client.downloadOriginal(id, data.document.fingerprint);
+      if (!this.current(token)) return;
+      const file = new File([blob], data.document.title, { type: blob.type });
+      const snapshot = data.snapshot as ReadingImportSnapshot | undefined;
+      const content = data.document.format === 'pdf' ? undefined : await this.readContent(file, data.document, [], file.name, snapshot);
+      if (!this.current(token)) return;
+      let cacheId: string | null = null;
+      try { cacheId = await cacheReadingFile(file, id); } catch { /* Reading remains available until the app closes. */ }
+      if (!this.current(token)) { if (cacheId) void removeCachedFile(cacheId).catch(() => {}); return; }
+      this.add(data.document, file, 'account', cacheId, true, content);
+      if (cacheId) this.cachedOrder.push(cacheId);
+      this.activeId = id;
+      this.persist();
+    } catch { if (this.current(token)) this.error = 'restoreFailed'; }
+    finally { if (this.current(token)) { this.busy = false; this.emit(); } }
+  }
   async openWebVersion(id: string) {
     if (this.busy || this.disposed) return;
     if (this.files.has(id)) { this.select(id); return; }
@@ -281,8 +309,8 @@ export class ReadingWorkspace {
           const response = await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
           if (!this.current(token)) return;
           if (response.status === 404) {
-            this.cachedOrder = this.cachedOrder.filter(value => value !== id);
-            void removeCachedFile(id).catch(() => {}); this.error = 'restoreFailed'; continue;
+            // Cloud deletion or an account switch must never destroy a local original.
+            this.error = 'restoreFailed'; this.restoreFailed = true; continue;
           }
           if (!response.ok) throw new Error('Restore failed');
           const data = await response.json() as { document: ReadingDocument; scope: Scope; snapshot?: ReadingImportSnapshot | null; versions?: ReadingWebVersion[] };

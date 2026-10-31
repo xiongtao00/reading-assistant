@@ -413,7 +413,7 @@ const isUploadingFirstFrame = ref(false)
 const showSettings = ref(false)
 const isGenerating = ref(false)
 const result = ref<GenerationResult | null>({
-  videoUrl: 'https://static.tinyship.cn/video/ai-video.mp4',
+  videoUrl: '',
   provider: videoConfig.defaultProvider,
   model: videoConfig.defaultModels[videoConfig.defaultProvider as keyof typeof videoConfig.defaultModels],
 })

@@ -37,7 +37,7 @@ function ImageGeneratePage() {
   const [watermark, setWatermark] = useState<boolean>(imageConfig.defaults.watermark)
   const [showSettings, setShowSettings] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
-  const [result, setResult] = useState<GenerationResult | null>({ imageUrl: 'https://static.tinyship.cn/images/image-demo2.png', provider: imageConfig.defaultProvider, model: imageConfig.defaultModels[imageConfig.defaultProvider as keyof typeof imageConfig.defaultModels] })
+  const [result, setResult] = useState<GenerationResult | null>({ imageUrl: '', provider: imageConfig.defaultProvider, model: imageConfig.defaultModels[imageConfig.defaultProvider as keyof typeof imageConfig.defaultModels] })
   const [error, setError] = useState<string | null>(null)
   const [creditBalance, setCreditBalance] = useState<number | null>(null)
 

@@ -301,7 +301,7 @@ const watermark = ref(imageConfig.defaults.watermark)
 const showSettings = ref(false)
 const isGenerating = ref(false)
 const result = ref<GenerationResult | null>({
-  imageUrl: 'https://static.tinyship.cn/images/image-demo2.png',
+  imageUrl: '',
   provider: imageConfig.defaultProvider,
   model: imageConfig.defaultModels[imageConfig.defaultProvider as keyof typeof imageConfig.defaultModels],
 })

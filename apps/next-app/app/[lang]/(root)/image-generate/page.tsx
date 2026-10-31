@@ -53,7 +53,7 @@ export default function ImageGeneratePage() {
   const [showSettings, setShowSettings] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<GenerationResult | null>({
-    imageUrl: 'https://static.tinyship.cn/images/image-demo2.png',
+    imageUrl: '',
     provider: imageConfig.defaultProvider,
     model: imageConfig.defaultModels[imageConfig.defaultProvider as keyof typeof imageConfig.defaultModels],
   });

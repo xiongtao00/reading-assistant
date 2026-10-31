@@ -47,7 +47,7 @@ function VideoGeneratePage() {
   const [isUploadingFirstFrame, setIsUploadingFirstFrame] = useState<boolean>(false)
   const [showSettings, setShowSettings] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
-  const [result, setResult] = useState<GenerationResult | null>({ videoUrl: 'https://static.tinyship.cn/video/ai-video.mp4', provider: videoConfig.defaultProvider, model: videoConfig.defaultModels[videoConfig.defaultProvider as keyof typeof videoConfig.defaultModels] })
+  const [result, setResult] = useState<GenerationResult | null>({ videoUrl: '', provider: videoConfig.defaultProvider, model: videoConfig.defaultModels[videoConfig.defaultProvider as keyof typeof videoConfig.defaultModels] })
   const [error, setError] = useState<string | null>(null)
   const [creditBalance, setCreditBalance] = useState<number | null>(null)
 

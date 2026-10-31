@@ -95,7 +95,7 @@ export default function VideoGeneratePage() {
   const [showSettings, setShowSettings] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [result, setResult] = useState<GenerationResult | null>({
-    videoUrl: 'https://static.tinyship.cn/video/ai-video.mp4',
+    videoUrl: '',
     provider: videoConfig.defaultProvider,
     model: videoConfig.defaultModels[videoConfig.defaultProvider as keyof typeof videoConfig.defaultModels],
   });

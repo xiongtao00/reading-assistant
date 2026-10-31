@@ -1558,5 +1558,5 @@ pending; these browser checks do not establish native readiness.
 ### Native platform adapter acceptance (2026-10-31)
 
 - Standalone reader exposes a host platform adapter. Capacitor uses the native file picker for supported reading formats, the Share plugin for outgoing files, and Browser for HTTPS/allowlisted `readingassistant://` login callbacks.
-- The adapter intentionally has no credential persistence implementation; bearer tokens require a Keychain/Secure Enclave bridge before account login is enabled in the native shell.
+- The adapter uses the iOS Keychain plugin for credential persistence; Web and unsupported hosts expose no credential storage. The server callback must still be wired before account login is enabled in the native shell.
 - `cap sync ios` includes the file picker plugin and the generated Swift Package manifest. Device execution remains unverified without full Xcode.

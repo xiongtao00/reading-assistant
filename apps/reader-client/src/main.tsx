@@ -10,6 +10,7 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import { setReadingPlatform } from '@libs/reading/platform';
 import { createCapacitorPlatform } from './capacitor-platform';
+import { createTauriPlatform } from './tauri-platform';
 import { createReadingAuthFetch, createReadingRemoteFetch } from '@libs/reading/auth-request';
 import { parseNativeReadingIdentity, resolveNativeReadingAccount } from '@libs/reading/native-account';
 
@@ -81,7 +82,7 @@ function ReaderApplication() {
     const reconnect = () => { void renew(); };
     const timer = window.setInterval(reconnect, 120000);
     window.addEventListener('online', reconnect);
-    void createCapacitorPlatform().then(async platform => {
+    void createCapacitorPlatform().then(platform => platform || createTauriPlatform()).then(async platform => {
       if (disposed || !platform) { if (!disposed) setSessionPending(false); return; }
       setReadingPlatform(platform);
       securePlatform = platform;
@@ -124,7 +125,7 @@ function ReaderApplication() {
     void revoke;
   }
   return <>
-    {native && apiOrigin && <div className="native-account-bar">
+    {native?.openExternalLogin && apiOrigin && <div className="native-account-bar">
       <button type="button" disabled={sessionPending} onClick={() => { void (accountId ? logout() : login()); }}>
         {sessionPending ? translations.common.loading : accountId ? translations.common.logout : translations.common.login}
       </button>

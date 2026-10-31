@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "Reading Assistant",
         "width": 1280,
         "height": 900

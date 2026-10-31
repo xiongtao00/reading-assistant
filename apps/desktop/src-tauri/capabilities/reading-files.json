@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "reading-files",
+  "description": "Allow the main reader window to open and read user-selected files.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open", "fs:allow-read-file", "fs:allow-stat"]
+}

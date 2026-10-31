@@ -10,6 +10,7 @@ import { readingFileAccept, type ReadingCard } from "@libs/reading/session";
 import { completeWebUrl } from "@libs/reading/web-url";
 
 import { AnswerInput } from "@/components/reading/answer-input";
+import { authClientReact } from '@libs/auth/authClient';
 import { SelectionMenu } from "@/components/reading/selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = dynamic(() => import("@/components/reading/reading-markdown").then(module => module.ReadingMarkdown));
@@ -19,6 +20,8 @@ const TextViewer = dynamic(() => import("@/components/reading/text-viewer").then
 const CloudLibrary = dynamic(() => import('@/components/reading/cloud-library').then(module => module.CloudLibrary));
 
 export default function Home() {
+  const { data: session, isPending: sessionPending } = authClientReact.useSession();
+  const accountId = session?.user?.id;
   const { t } = useTranslation(); const text = t.readingRecord;
   const manager = useRef<ReadingWorkspace | null>(null);
   const [webUrl, setWebUrl] = useState('');
@@ -74,7 +77,9 @@ export default function Home() {
   const onPageChange = useCallback((page: number) => { if (fileId) manager.current?.updateState({ currentPage: page }, false, fileId); }, [fileId]);
   const onScaleChange = useCallback((value: number) => { if (fileId) manager.current?.updateState({ scale: value }, false, fileId); }, [fileId]);
   useEffect(() => {
-    const controller = new ReadingWorkspace(setWorkspace); manager.current = controller;
+    if (sessionPending) return;
+    setWorkspace(emptyWorkspace());
+    const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId }); manager.current = controller;
     void controller.restore();
     const flush = () => { void controller.flushAll(); };
     const leave = (event: BeforeUnloadEvent) => {
@@ -85,7 +90,7 @@ export default function Home() {
       controller.dispose();
       window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener('beforeunload', leave);
     };
-  }, []);
+  }, [accountId, sessionPending]);
   function locateCard(card: ReadingCard) {
     if (!fileId) return;
     const sources = card.sourceRanges?.length ? card.sourceRanges : [{ page: card.page, text: card.sourceText }];
@@ -103,9 +108,9 @@ export default function Home() {
       requestAnimationFrame(() => document.getElementById(`question-card-${card.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     }
   }
-  const input = () => <input aria-label={text.addFiles} data-testid="reading-file" type="file" accept={readingFileAccept} multiple disabled={loading}
+  const input = () => <input aria-label={text.addFiles} data-testid="reading-file" type="file" accept={readingFileAccept} multiple disabled={loading || sessionPending}
     onChange={event => { void manager.current?.open(Array.from(event.target.files || [])); event.target.value = ''; }} />;
-  const folderInput = () => <input aria-label={text.openFolder} data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading}
+  const folderInput = () => <input aria-label={text.openFolder} data-testid="reading-folder" type="file" multiple {...{ webkitdirectory: '' }} disabled={loading || sessionPending}
     onChange={event => { void manager.current?.openFolder(Array.from(event.target.files || [])); event.target.value = ''; }} />;
   return <main onMouseUpCapture={event => { pointer.current = { x: event.clientX, y: event.clientY, time: Date.now() }; }} className="simple-reader reading-workspace" data-format={reading?.document.format}>
     {selectionMenu && selectionMenu.fileId === fileId && !loading && <SelectionMenu point={selectionMenu} marked={selectionMarked} busy={!!generating || !!file?.answeringId || reading?.status === 'conflict'} dismiss={dismissSelection} action={value => {

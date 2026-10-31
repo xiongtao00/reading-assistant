@@ -45,6 +45,24 @@ beforeEach(() => {
 afterEach(async () => { await workspace.flushAll(); workspace.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const files = () => [new File(['a'], 'a.pdf'), new File(['b'], 'b.pdf')];
 describe('multiple open reading documents', () => {
+  it('opens and restores guest text entirely on device with the network unavailable', async () => {
+    workspace.dispose();
+    const fetcher = vi.fn(() => { throw new Error('network unavailable'); });
+    vi.stubGlobal('fetch', fetcher);
+    workspace = new ReadingWorkspace(value => { view = value; }, { localGuest: true });
+    await workspace.open([new File(['A private offline passage.'], 'private.txt', { type: 'text/plain' })]);
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0].content?.blocks[0].text).toBe('A private offline passage.');
+    const id = view.files[0].id;
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+    workspace.dispose();
+    workspace = new ReadingWorkspace(value => { view = value; }, { localGuest: true });
+    await workspace.restore();
+    expect(view.files).toHaveLength(1);
+    expect(view.files[0].id).toBe(id);
+    expect(view.files[0].content?.blocks[0].text).toBe('A private offline passage.');
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it('reopens ephemeral guest files without creating account records', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ document: docs[0], scope: 'guest' })));
     await workspace.open([files()[0]]);

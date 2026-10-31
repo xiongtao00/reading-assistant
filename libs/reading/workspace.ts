@@ -4,7 +4,7 @@ import { ReadingAutosave, type ReadingView } from './autosave';
 import { createReadingClient } from './client';
 import { cacheReadingFile, loadCachedFile, readCachedWorkspace, removeCachedFile, writeCachedWorkspace } from './file-cache';
 import { readingImageType, resolveReadingImagePath } from './images';
-import { readingConfig, readingFormat } from './session';
+import { emptyReadingState, readingConfig, readingFormat } from './session';
 import type { ReadingSyncMode } from '../../config/reading';
 import type { CachedReadingResource } from './file-cache';
 import type { ReadableContent } from './text-parser';
@@ -37,7 +37,18 @@ export class ReadingWorkspace {
   private restoreFailed = false;
   private operation = 0;
   private disposed = false;
-  constructor(private publish: (view: WorkspaceView) => void) {}
+  constructor(private publish: (view: WorkspaceView) => void, private options: { localGuest?: boolean } = {}) {}
+  private async localGuestImport(file: File, id?: string) {
+    const { parseLocalReadingFile, createLocalReadingSnapshot } = await import('./import-parser.client');
+    const parsed = await parseLocalReadingFile(file);
+    const identityKey = `reading-guest-identity-v1:${parsed.format}:${parsed.fingerprint}`;
+    const cachedId = localStorage.getItem(identityKey);
+    id ||= cachedId && /^[0-9a-f]{64}$/.test(cachedId) ? cachedId : crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+    localStorage.setItem(identityKey, id);
+    const snapshot = await createLocalReadingSnapshot(id, file, parsed);
+    const document: ReadingDocument = { id, title: file.name, fingerprint: parsed.fingerprint, format: parsed.format, revision: 0, state: emptyReadingState(), import: { snapshotId: snapshot.snapshotId, modelVersion: 1, parser: snapshot.parser } };
+    return { document, snapshot, scope: 'guest' as const };
+  }
   get active() { return this.activeId ? this.files.get(this.activeId) : undefined; }
   get dirty() { return [...this.files.values()].some(file => file.session.dirty); }
   private emit() {
@@ -247,7 +258,7 @@ export class ReadingWorkspace {
         const pendingId = placeholders[index];
         if (!this.current(token)) return;
         try {
-          const response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal: this.loadController.signal });
+          const response = this.options.localGuest ? Response.json(await this.localGuestImport(file)) : await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal: this.loadController.signal });
           if (!response.ok) {
             const code = (await response.json().catch(() => ({}))).code;
             const errors: Record<string, WorkspaceError> = { unsupported_format: 'unsupportedFormat', file_too_large: 'fileTooLarge', invalid_file: 'invalidFile', no_text: 'noText', text_too_large: 'textTooLarge', unsupported_encoding: 'unsupportedEncoding' };
@@ -283,7 +294,11 @@ export class ReadingWorkspace {
           this.pending.delete(pendingId);
           try { this.persist(); } catch { managed.view.cacheWarning = true; }
           this.emit();
-        } catch { if (this.current(token)) { this.loadError(pendingId, 'openFailed'); this.emit(); } }
+        } catch (error) { if (this.current(token)) {
+          const code = error instanceof Error ? error.message : '';
+          const errors: Record<string, WorkspaceError> = { unsupported_format: 'unsupportedFormat', file_too_large: 'fileTooLarge', invalid_file: 'invalidFile', no_text: 'noText', text_too_large: 'textTooLarge', unsupported_encoding: 'unsupportedEncoding' };
+          this.loadError(pendingId, errors[code] || 'openFailed'); this.emit();
+        } }
       }
       try { this.persist(); } catch { if (this.active) this.active.view.cacheWarning = true; }
     } finally { if (this.current(token)) { this.busy = false; this.loadController = null; this.emit(); } }
@@ -307,7 +322,8 @@ export class ReadingWorkspace {
             this.cachedOrder = this.cachedOrder.filter(value => value !== id);
             void removeCachedFile(id).catch(() => {}); continue;
           }
-          let response = await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+          const localGuest = this.options.localGuest && file.scope === 'guest' && file.type !== 'application/x-reading-web';
+          let response = localGuest ? Response.json(await this.localGuestImport(new File([file.blob], file.name, { type: file.type }), file.documentId)) : await fetch(`/api/reading/documents/${file.documentId}${file.type !== 'application/x-reading-web' && readingFormat(file.name) === 'pdf' ? '' : '?snapshot=1'}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
           if (response.status === 404 && file.scope === 'guest' && file.type !== 'application/x-reading-web') {
             response = await fetch('/api/reading/parse', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), 'X-Reading-Guest-Only': '1' }, body: file.blob, signal: AbortSignal.timeout(60000) });
           }

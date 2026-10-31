@@ -11,6 +11,7 @@ import { completeWebUrl } from "@libs/reading/web-url";
 import { AnswerInput } from "./answer-input";
 import type { ReadingSyncMode } from '@libs/reading/preferences';
 import { readingBackupMaxBytes } from '@libs/reading/backup';
+import { subscribeReadingPlatform } from '@libs/reading/platform';
 import { SelectionMenu } from "./selection-menu";
 import type { SourceHighlight, SourceRange } from "@libs/reading/source-highlight";
 const ReadingMarkdown = lazy(() => import("./reading-markdown").then(module => ({ default: module.ReadingMarkdown })));
@@ -86,13 +87,29 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
     setWorkspace(emptyWorkspace());
     const controller = new ReadingWorkspace(setWorkspace, { localGuest: !accountId, accountId }); manager.current = controller;
     settingsDialog.current?.close(); setSettingsError(false); setBackupStatus(null); setDefaultSyncMode(controller.defaultSyncMode);
-    void controller.restore();
+    let cancelled = false;
+    let incoming = controller.restore();
+    // Preserve restoration order and serialize imports arriving from the host.
+    const enqueue = (operation: () => Promise<void>) => {
+      incoming = incoming.catch(() => {}).then(async () => {
+        if (!cancelled) await operation();
+      }).catch(() => { if (!cancelled) setShareError(true); });
+    };
+    let stopLink: (() => void) | undefined;
+    let stopFile: (() => void) | undefined;
+    const stopPlatform = subscribeReadingPlatform(platform => {
+      stopLink?.(); stopFile?.();
+      stopLink = platform.onSharedLink?.(url => enqueue(() => controller.openWeb(url)));
+      stopFile = platform.onSharedFile?.(file => enqueue(() => controller.open([new File([file.bytes], file.name, { type: file.type })])));
+    });
     const flush = () => { void controller.flushAll(); };
     const leave = (event: BeforeUnloadEvent) => {
       if (controller.dirty) { flush(); event.preventDefault(); event.returnValue = ''; }
     };
     window.addEventListener('pagehide', flush); window.addEventListener('online', flush); window.addEventListener('beforeunload', leave);
     return () => {
+      cancelled = true;
+      stopPlatform(); stopLink?.(); stopFile?.();
       controller.dispose();
       window.removeEventListener('pagehide', flush); window.removeEventListener('online', flush); window.removeEventListener('beforeunload', leave);
     };

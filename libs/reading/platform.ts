@@ -24,7 +24,16 @@ export interface ReadingPlatform {
 }
 
 let activePlatform: ReadingPlatform;
-export function setReadingPlatform(platform: ReadingPlatform) { activePlatform = platform; }
+const platformListeners = new Set<(platform: ReadingPlatform) => void>();
+export function setReadingPlatform(platform: ReadingPlatform) {
+  activePlatform = platform;
+  for (const listener of platformListeners) listener(platform);
+}
+export function subscribeReadingPlatform(listener: (platform: ReadingPlatform) => void) {
+  platformListeners.add(listener);
+  listener(getReadingPlatform());
+  return () => { platformListeners.delete(listener); };
+}
 export function getReadingPlatform(): ReadingPlatform { return activePlatform || browserReadingPlatform; }
 
 export const browserReadingPlatform: ReadingPlatform = {

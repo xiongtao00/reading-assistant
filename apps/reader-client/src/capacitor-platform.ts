@@ -4,6 +4,7 @@ import { Browser } from '@capacitor/browser';
 import { Share } from '@capacitor/share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
+import { parseReadingAuthCallback } from '@libs/reading/auth-callback';
 
 const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void> }>('ReadingSecureCredentials');
 
@@ -15,14 +16,10 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
   const handleAuthCallback = (event: Event) => {
     const detail = (event as CustomEvent<{ url?: string }>).detail;
     if (!detail?.url) return;
-    let url: URL;
-    try { url = new URL(detail.url); } catch { return; }
-    if (url.protocol !== 'readingassistant:' || url.hostname !== 'auth' || url.pathname !== '/callback') return;
-    const state = url.searchParams.get('state');
-    const credential = url.searchParams.get('credential');
-    if (!pendingState || !state || state !== pendingState || !credential || credential.length > 4096) return;
+    const result = parseReadingAuthCallback(detail.url, pendingState);
+    if (!result) return;
     pendingState = null;
-    for (const listener of authListeners) listener(credential);
+    for (const listener of authListeners) listener(result.credential);
   };
   // Capacitor's App plugin is the native source of deep-link events. Keep the
   // DOM event fallback for hosts that bridge the same event themselves.

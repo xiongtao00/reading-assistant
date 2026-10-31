@@ -1,7 +1,7 @@
 import { readingReferenceSchema, type ReadingImportSummary } from './import-model';
 import type { ReadingFormat } from '../../config/reading';
 import { z } from 'zod';
-import { readingConfig } from '../../config/reading';
+import { readingConfig, type ReadingSyncMode } from '../../config/reading';
 export { readingConfig };
 export { readingFileAccept, readingFormat } from '../../config/reading';
 
@@ -19,6 +19,7 @@ export const readingCardSchema = z.object({
   favorite: z.boolean(), closed: z.boolean(),
 });
 export const readingStateSchema = z.object({
+  syncMode: z.enum(['local', 'progress', 'full']).optional(),
   marks: z.array(readingMarkSchema).max(readingConfig.maxMarks).optional(),
   cards: z.array(readingCardSchema).max(readingConfig.maxCards),
   currentPage: z.number().int().min(1).max(100000),
@@ -36,4 +37,4 @@ export type ReadingDocument = {
   id: string; title: string; fingerprint: string; format: ReadingFormat;
   revision: number; import?: ReadingImportSummary; state: ReadingState;
 };
-export const emptyReadingState = (): ReadingState => ({ cards: [], currentPage: 1, scale: 1.25 });
+export const emptyReadingState = (): ReadingState => ({ syncMode: readingConfig.defaultSyncMode as ReadingSyncMode, cards: [], currentPage: 1, scale: 1.25 });

@@ -592,12 +592,18 @@ importers:
 
   apps/reader-client:
     dependencies:
+      '@capacitor/app':
+        specifier: ^7.0.0
+        version: 7.1.2(@capacitor/core@7.6.10)
       '@capacitor/browser':
         specifier: ^7.0.0
         version: 7.0.5(@capacitor/core@7.6.10)
       '@capacitor/core':
         specifier: ^7.6.0
         version: 7.6.10
+      '@capacitor/filesystem':
+        specifier: ^7.1.2
+        version: 7.1.9(@capacitor/core@7.6.10)
       '@capacitor/share':
         specifier: ^7.0.0
         version: 7.0.4(@capacitor/core@7.6.10)

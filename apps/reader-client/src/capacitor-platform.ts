@@ -2,6 +2,8 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Share } from '@capacitor/share';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { shareNativeReadingFile } from '@libs/reading/native-share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
 import { parseReadingAuthCallback } from '@libs/reading/auth-callback';
@@ -68,9 +70,12 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
       return { name: picked.name, type: picked.mimeType, size: picked.size, bytes: blob };
     },
     async shareFile(file: ReadingFileSource) {
-      const url = URL.createObjectURL(file.bytes);
-      try { await Share.share({ title: file.name, url, dialogTitle: file.name }); }
-      finally { URL.revokeObjectURL(url); }
+      await shareNativeReadingFile(file, {
+        async write(path, data) {
+          return (await Filesystem.writeFile({ path, data, directory: Directory.Cache, recursive: true })).uri;
+        },
+        async remove(path) { await Filesystem.deleteFile({ path, directory: Directory.Cache }); },
+      }, uri => Share.share({ title: file.name, files: [uri], dialogTitle: file.name }));
     },
     async openExternalLogin(returnUrl: string) {
       const url = new URL(returnUrl);

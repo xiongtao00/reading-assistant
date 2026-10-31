@@ -220,6 +220,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
         })}
       </div>
       <label className="upload-button reading-add-files reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label>
+      <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.systemFilePicker} title={text.systemFilePicker} onClick={() => void manager.current?.openPlatformFile()}><FolderOpen size={16}/></button>
       <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button>
       <label className="upload-button reading-add-files reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label>
     </div>}
@@ -238,7 +239,7 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
             pageRequest={pageRequest && pageRequest.documentId === fileId ? pageRequest : undefined} onScaleChange={onScaleChange} onPageChange={onPageChange}
             onTextSelect={selectText}
             markers={cards.map((card, index) => ({ source: card.sourceRanges?.[0] || { page: card.page, text: card.sourceText }, mode: card.mode, page: card.page, index, active: card.favorite, open: !card.closed }))} onMarkerClick={markerClick}/> : null
-          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><div className="reading-empty-actions"><label className="empty-upload reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label><button type="button" className="empty-upload reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button><label className="empty-upload reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label></div></div>}</>}
+          : <div className="pdf-empty"><FileUp size={30}/><strong>{text.emptyTitle}</strong><span>{text.emptyHint}</span><div className="reading-empty-actions"><label className="empty-upload reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label><button type="button" className="empty-upload reading-icon-action" disabled={loading} aria-label={text.systemFilePicker} title={text.systemFilePicker} onClick={() => void manager.current?.openPlatformFile()}><FolderOpen size={16}/></button><button type="button" className="empty-upload reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button><label className="empty-upload reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label></div></div>}</>}
       </section>
       <aside className="qa-pane">
         <div className="qa-heading"><span>{text.questions}</span></div>

@@ -286,6 +286,9 @@ importers:
       '@capacitor/share':
         specifier: ^7.0.1
         version: 7.0.4(@capacitor/core@7.6.10)
+      '@capawesome/capacitor-file-picker':
+        specifier: 7.2.0
+        version: 7.2.0(@capacitor/core@7.6.10)
     devDependencies:
       '@capacitor/cli':
         specifier: ^7.4.3
@@ -595,6 +598,9 @@ importers:
       '@capacitor/share':
         specifier: ^7.0.0
         version: 7.0.4(@capacitor/core@7.6.10)
+      '@capawesome/capacitor-file-picker':
+        specifier: 7.2.0
+        version: 7.2.0(@capacitor/core@7.6.10)
       lucide-react:
         specifier: 0.484.0
         version: 0.484.0(react@19.2.3)
@@ -1801,6 +1807,11 @@ packages:
 
   '@capacitor/synapse@1.0.4':
     resolution: {integrity: sha512-/C1FUo8/OkKuAT4nCIu/34ny9siNHr9qtFezu4kxm6GY1wNFxrCFWjfYx5C1tUhVGz3fxBABegupkpjXvjCHrw==}
+
+  '@capawesome/capacitor-file-picker@7.2.0':
+    resolution: {integrity: sha512-qUNa+Ypem575xSNiJwgiOaaHXzAHaxMtERySRIsIC0HggoCa11xGS3xEVtMooQ3fS0cDXfl4/17DYoHQtkDjXA==}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
 
   '@casl/ability@6.7.3':
     resolution: {integrity: sha512-A4L28Ko+phJAsTDhRjzCOZWECQWN2jzZnJPnROWWHjJpyMq1h7h9ZqjwS2WbIUa3Z474X1ZPSgW0f1PboZGC0A==}
@@ -15940,6 +15951,10 @@ snapshots:
       '@capacitor/core': 7.6.10
 
   '@capacitor/synapse@1.0.4': {}
+
+  '@capawesome/capacitor-file-picker@7.2.0(@capacitor/core@7.6.10)':
+    dependencies:
+      '@capacitor/core': 7.6.10
 
   '@casl/ability@6.7.3':
     dependencies:

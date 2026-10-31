@@ -115,6 +115,7 @@ export const zhCN: Locale = {
     cloudActionFailed: "云端操作失败，请重试，本地文件仍然保留。",
     shareFile: "分享文件",
     shareFailed: "当前平台无法分享此文件。",
+    systemFilePicker: "使用系统文件选择器打开",
     webHistoryOptIn: "为此网页保留结构化历史正文和图片",
     cloudEmpty: "暂无已同步文档。",
     cloudOriginalRequired: "请在本机导入原文件后查看阅读成果。",

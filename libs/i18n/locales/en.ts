@@ -122,6 +122,7 @@ export const en: Locale = {
     cloudActionFailed: "Could not change cloud data. Please retry; your local files remain available.",
     shareFile: "Share file",
     shareFailed: "This file cannot be shared from the current platform.",
+    systemFilePicker: "Open with the system file picker",
     webHistoryOptIn: "Keep a structured history snapshot and images for this page",
     cloudEmpty: "No synced documents yet.",
     cloudOriginalRequired: "Import the original on this device to see reading results.",

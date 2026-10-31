@@ -65,6 +65,10 @@ export class ReadingWorkspace {
     else if (file.view.web?.sourceUrl && navigator.share) await navigator.share({ title: file.view.name, url: file.view.web.sourceUrl });
     else throw new Error('share_unavailable');
   }
+  async openPlatformFile() {
+    const source = await getReadingPlatform().openFile();
+    if (source) await this.open([new File([source.bytes], source.name, { type: source.type })]);
+  }
   restoreActiveBackup(text: string, expectedId = this.activeId) {
     const file = this.active;
     if (!file || file.view.id !== expectedId || file.view.scope !== 'account' || !this.options.accountId || this.busy) throw new Error('backup_unavailable');

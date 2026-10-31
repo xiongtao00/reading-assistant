@@ -7,7 +7,7 @@ import { readingConfig } from '@libs/reading/session';
 import { readingProtocolStatus } from '@libs/reading/protocol';
 import { readingOwner, allowReadingWrite, readingJson, requireReadingAccount } from '@/components/reading/server-owner';
 export const runtime = 'nodejs';
-const payloadSchema = z.object({ revision: z.number().int().min(0), state: readingStateSchema });
+const payloadSchema = z.object({ revision: z.number().int().min(0), state: readingStateSchema, operationId: z.string().uuid().optional() });
 async function resolve(request: Request, params: Promise<{ id: string }>) {
   const { id } = await params;
   if (!/^[0-9a-f]{64}$/.test(id)) return null;

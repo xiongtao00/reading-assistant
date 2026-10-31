@@ -4,7 +4,7 @@ import { combineReadingConflict } from './conflict';
 
 export type SaveStatus = 'saved' | 'local' | 'pending' | 'saving' | 'error' | 'conflict' | 'loginRequired';
 export type ReadingView = { document: ReadingDocument; status: SaveStatus; localBackupAvailable: boolean; cloudUnavailable?: boolean };
-type Draft = { writer?: string; baseRevision: number; state: ReadingState };
+type Draft = { writer?: string; baseRevision: number; state: ReadingState; operationId?: string };
 const key = (id: string) => `reading-draft-v1:${id}`;
 
 /** A serial save queue per document; old-file responses can never mutate a new session. */
@@ -19,6 +19,7 @@ export class ReadingAutosave {
   private disposed = false;
   private writer = crypto.randomUUID();
   private changeVersion = 0;
+  private operationId = crypto.randomUUID();
   constructor(document: ReadingDocument, private publish: (view: ReadingView) => void, private writable = true) {
     this.document = document;
     if (!writable) { this.emit(); return; }
@@ -31,6 +32,7 @@ export class ReadingAutosave {
         const state = readingStateSchema.parse(draft.state);
         if (JSON.stringify(state) === JSON.stringify(document.state)) this.removeBackup();
         else {
+          if (draft.operationId && /^[0-9a-f-]{36}$/i.test(draft.operationId)) this.operationId = draft.operationId as typeof this.operationId;
           this.document = { ...document, state };
           this.pending = true;
           this.status = state.syncMode === 'local' ? 'pending' : draft.baseRevision === document.revision && Boolean(ownDraft) ? 'pending' : 'conflict';
@@ -54,7 +56,7 @@ export class ReadingAutosave {
   private backup() {
     if (this.disposed) return;
     try {
-      const raw = JSON.stringify({ writer: this.writer, baseRevision: this.document.revision, state: this.document.state });
+      const raw = JSON.stringify({ writer: this.writer, baseRevision: this.document.revision, state: this.document.state, operationId: this.operationId });
       sessionStorage.setItem(key(this.document.id), raw);
       localStorage.setItem(key(this.document.id), raw);
       this.localBackupAvailable = true;
@@ -74,6 +76,8 @@ export class ReadingAutosave {
     if (!this.writable) return;
     if (JSON.stringify(state) === JSON.stringify(this.document.state)) return;
     this.changeVersion++;
+    // Keep one id across retries so the server can deduplicate a request later.
+    this.operationId = crypto.randomUUID();
     this.document = { ...this.document, state };
     if (state.syncMode !== 'local') this.cloudUnavailable = false;
     this.pending = true;
@@ -108,9 +112,9 @@ export class ReadingAutosave {
       try {
         const response = await fetch(`/api/reading/documents/${id}`, {
           method: 'PUT', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ revision, state }),
+          body: JSON.stringify({ revision, state, operationId: this.operationId }),
           // Drafts also survive a failed or oversized keepalive request.
-          keepalive: new Blob([JSON.stringify({ revision, state })]).size < 60000,
+          keepalive: new Blob([JSON.stringify({ revision, state, operationId: this.operationId })]).size < 60000,
         });
         if (response.status === 404 || response.status === 410) { this.retainLocally(); return; }
         if (!response.ok) {

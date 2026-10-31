@@ -1,6 +1,6 @@
 import type { ReadingFormat } from '../../config/reading';
 import { createHash } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, lte } from 'drizzle-orm';
 import { db, readingDocument, readingImportSnapshot } from '@libs/database';
 import { getReadingImport } from './imports';
 import { resolvesReference } from './import-model';
@@ -72,4 +72,9 @@ export async function trashReadingDocument(ownerId: string, id: string, now = ne
 export async function restoreReadingDocument(ownerId: string, id: string, now = new Date()) {
   const [row] = await db.update(readingDocument).set({ deletedAt: null, purgeAt: null, updatedAt: now }).where(owned(ownerId, id, true)).returning({ id: readingDocument.id });
   return Boolean(row);
+}
+
+export async function purgeExpiredReadingDocuments(now = new Date()) {
+  const rows = await db.delete(readingDocument).where(lte(readingDocument.purgeAt, now)).returning({ id: readingDocument.id });
+  return rows.map(row => row.id);
 }

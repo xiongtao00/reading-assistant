@@ -12,7 +12,7 @@ vi.mock('@libs/database', async () => {
   return { db: drizzle(sqlite), readingDocument: tables.readingDocument, readingCard: tables.readingCard, readingImportSnapshot: tables.readingImportSnapshot, readingWebPage: tables.readingWebPage, readingWebImage: tables.readingWebImage };
 });
 import { db, readingDocument, readingCard, readingImportSnapshot, readingWebPage, readingWebImage } from '@libs/database';
-import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments } from '../libs/reading/documents';
+import { fileFingerprint, legacyToCard, getReadingDocument, openReadingDocument, saveReadingDocument, trashReadingDocument, restoreReadingDocument, listReadingDocuments, purgeExpiredReadingDocuments } from '../libs/reading/documents';
 import { emptyReadingState, type ReadingCard } from '../libs/reading/session';
 import { randomUUID } from 'node:crypto';
 const fingerprint = fileFingerprint(new TextEncoder().encode('book one'));
@@ -27,6 +27,13 @@ describe('owner-scoped reading documents', () => {
     expect(await listReadingDocuments('user:trash')).toHaveLength(0);
     expect(await restoreReadingDocument('user:trash', document.id, now)).toBe(true);
     expect((await getReadingDocument('user:trash', document.id))?.id).toBe(document.id);
+  });
+  it('purges documents after their recovery window', async () => {
+    const document = await openReadingDocument('user:purge', fingerprint, 'purge.pdf', 'pdf');
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    await trashReadingDocument('user:purge', document.id, now);
+    expect(await purgeExpiredReadingDocuments(new Date('2026-01-31T00:00:01.000Z'))).toContain(document.id);
+    expect(await getReadingDocument('user:purge', document.id)).toBeNull();
   });
   it('recognizes identical content under a different name and separates same-name content', async () => {
     const first = await openReadingDocument('guest:one', fingerprint, 'first.pdf', 'pdf');

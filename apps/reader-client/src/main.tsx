@@ -14,7 +14,20 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && ['http:', 'https:'].
   void navigator.serviceWorker.register('/offline.js').catch(() => {});
 }
 document.documentElement.lang = translations === zhCN ? 'zh-CN' : 'en';
-void createCapacitorPlatform().then(platform => { if (platform) setReadingPlatform(platform); });
+void createCapacitorPlatform().then(async platform => {
+  if (!platform) return;
+  setReadingPlatform(platform);
+  const credential = await platform.loadCredential?.('mobile-reading-credential');
+  if (!credential) return;
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof Request ? input.url : input.toString();
+    if (!url.includes('/api/reading/')) return nativeFetch(input, init);
+    const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+    if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${credential}`);
+    return nativeFetch(input, { ...init, headers });
+  };
+});
 createRoot(document.getElementById('root')!).render(
   <ReadingTranslationProvider translations={translations}>
     <ReadingWorkspaceView/>

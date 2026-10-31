@@ -2,11 +2,15 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { auth } from '@libs/auth';
+import { verifyMobileCredential } from '@libs/auth/mobile-token';
 import { readingConfig } from '@libs/reading/session';
 
 export async function readingOwner(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const };
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const mobile = bearer ? verifyMobileCredential(bearer) : null;
+  if (mobile) return { id: `user:${mobile.userId}`, scope: 'account' as const };
   const jar = await cookies();
   let token = jar.get(readingConfig.guestCookie)?.value;
   if (!token || !/^[0-9a-f]{64}$/.test(token)) token = randomBytes(32).toString('hex');
@@ -18,7 +22,10 @@ export async function readingOwner(request: Request) {
 }
 export async function readingAccount(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
-  return session?.user ? { id: `user:${session.user.id}`, scope: 'account' as const, user: session.user } : null;
+  if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const, user: session.user };
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const mobile = bearer ? verifyMobileCredential(bearer) : null;
+  return mobile ? { id: `user:${mobile.userId}`, scope: 'account' as const, user: { id: mobile.userId } } : null;
 }
 export async function requireReadingAccount(request: Request) {
   const account = await readingAccount(request);

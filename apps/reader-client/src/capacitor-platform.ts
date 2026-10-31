@@ -19,6 +19,7 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
     const result = parseReadingAuthCallback(detail.url, pendingState);
     if (!result) return;
     pendingState = null;
+    void SecureCredentials.save({ key: 'mobile-reading-credential', value: result.credential });
     for (const listener of authListeners) listener(result.credential);
   };
   // Capacitor's App plugin is the native source of deep-link events. Keep the

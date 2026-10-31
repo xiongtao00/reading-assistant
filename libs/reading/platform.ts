@@ -12,6 +12,7 @@ export interface ReadingPlatform {
   openFile(): Promise<ReadingFileSource | null>;
   shareFile?(file: ReadingFileSource): Promise<void>;
   openExternalLogin?(returnUrl: string): Promise<void>;
+  cancelLogin?(): Promise<void>;
   /** Subscribe to a validated native auth callback. Returns an unsubscribe function. */
   onAuthCallback?(listener: (credential: string) => void): () => void;
   /** Subscribe to an incoming shared HTTP(S) URL from the native share sheet. */

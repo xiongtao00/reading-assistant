@@ -6,61 +6,63 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { shareNativeReadingFile } from '@libs/reading/native-share';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import type { ReadingFileSource, ReadingPlatform } from '@libs/reading/platform';
-import { parseReadingAuthCallback } from '@libs/reading/auth-callback';
+import { createNativeReadingLogin } from '@libs/reading/native-login';
 import { parseReadingSharedFile, parseReadingSharedLink } from '@libs/reading/shared-input';
+import { createNativeIncoming } from '@libs/reading/native-incoming';
 
-const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void>; readSharedFile(options: { url: string }): Promise<{ data: string }> }>('ReadingSecureCredentials');
+const SecureCredentials = registerPlugin<{ save(options: { key: string; value: string }): Promise<void>; load(options: { key: string }): Promise<{ value?: string }>; remove(options: { key: string }): Promise<void>; readSharedFile(options: { url: string }): Promise<{ data: string }>; pendingSharedInputs(): Promise<{ items: Array<{ id: string; url: string }> }>; ackSharedInput(options: { id: string }): Promise<void> }>('ReadingSecureCredentials');
 
 /** Native adapter. Bearer credentials are intentionally not persisted here. */
 export async function createCapacitorPlatform(): Promise<ReadingPlatform | null> {
   if (!Capacitor.isNativePlatform()) return null;
-  let pendingState: string | null = null;
-  let pendingExchange: { verifier: string; endpoint: string } | null = null;
-  const authListeners = new Set<(credential: string) => void>();
-  const sharedLinkListeners = new Set<(url: string) => void>();
-  const sharedFileListeners = new Set<(file: ReadingFileSource) => void>();
-  const handleAuthCallback = (event: Event) => {
-    const detail = (event as CustomEvent<{ url?: string }>).detail;
-    if (!detail?.url) return;
-    const result = parseReadingAuthCallback(detail.url, pendingState);
-    if (result) {
-      pendingState = null;
-      const exchange = pendingExchange;
-      pendingExchange = null;
-      if (!exchange) return;
-      void (async () => {
-        const response = await fetch(exchange.endpoint, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: result.code, verifier: exchange.verifier }) });
-        if (!response.ok) throw new Error('exchange_failed');
-        const data = await response.json() as { credential?: string };
-        if (typeof data.credential !== 'string' || data.credential.length > 4096) throw new Error('invalid_credential');
-        await SecureCredentials.save({ key: 'mobile-reading-credential', value: data.credential });
-        for (const listener of authListeners) listener(data.credential);
-      })().catch(() => { /* Failed exchange or secure storage leaves the reader signed out. */ });
+  const login = createNativeReadingLogin({
+    open: url => Browser.open({ url, presentationStyle: 'popover' }),
+    save: value => SecureCredentials.save({ key: 'mobile-reading-credential', value }),
+    fetch: (...args) => fetch(...args),
+  });
+  const sharedLinks = createNativeIncoming<string>();
+  const sharedFiles = createNativeIncoming<ReadingFileSource>();
+  let subscriptions = 0;
+  let draining = false;
+  const receive = async (url: string, fileRecipient = sharedFiles.capture(), linkRecipient = sharedLinks.capture()) => {
+    const sharedFile = parseReadingSharedFile(url);
+    if (sharedFile) {
+      const result = await SecureCredentials.readSharedFile({ url: sharedFile.url });
+      const binary = atob(result.data);
+      const blob = new Blob([Uint8Array.from(binary, character => character.charCodeAt(0))]);
+      if (blob.size > 50 * 1024 * 1024) throw new Error('file_too_large');
+      fileRecipient({ name: sharedFile.name, type: 'application/octet-stream', size: blob.size, bytes: blob });
       return;
     }
-    try {
-      const sharedFile = parseReadingSharedFile(detail.url);
-      if (sharedFile) {
-        void (async () => {
-          try {
-            const result = await SecureCredentials.readSharedFile({ url: sharedFile.url });
-            const binary = atob(result.data);
-            const blob = new Blob([Uint8Array.from(binary, character => character.charCodeAt(0))]);
-            if (blob.size > 50 * 1024 * 1024) return;
-            const file = { name: sharedFile.name, type: 'application/octet-stream', size: blob.size, bytes: blob };
-            for (const listener of sharedFileListeners) listener(file);
-          } catch { /* Ignore inaccessible or malformed shared files. */ }
-        })();
-        return;
-      }
-      const sharedLink = parseReadingSharedLink(detail.url);
-      if (sharedLink) for (const listener of sharedLinkListeners) listener(sharedLink);
-    } catch { /* Ignore non-URL deep links. */ }
+    const sharedLink = parseReadingSharedLink(url);
+    if (sharedLink) linkRecipient(sharedLink);
+    else await login.receive(url);
   };
-  // Capacitor's App plugin is the native source of deep-link events. Keep the
-  // DOM event fallback for hosts that bridge the same event themselves.
-  await App.addListener('appUrlOpen', ({ url }) => handleAuthCallback(new CustomEvent('appUrlOpen', { detail: { url } })));
-  window.addEventListener('appUrlOpen', handleAuthCallback);
+  const drainInbox = async () => {
+    if (draining || subscriptions < 2) return;
+    draining = true;
+    const fileRecipient = sharedFiles.capture(), linkRecipient = sharedLinks.capture();
+    try {
+      const { items } = await SecureCredentials.pendingSharedInputs();
+      for (const item of items) {
+        await receive(item.url, fileRecipient, linkRecipient);
+        await SecureCredentials.ackSharedInput({ id: item.id });
+      }
+    } catch { /* Retain unread input for the next activation. */ }
+    finally { draining = false; }
+  };
+  const receiveUrl = (url: string) => {
+    if (url === 'readingassistant://inbox/') void drainInbox();
+    else void receive(url).catch(() => {});
+  };
+  await App.addListener('appUrlOpen', ({ url }) => receiveUrl(url));
+  await App.addListener('appStateChange', ({ isActive }) => { if (isActive) void drainInbox(); });
+  window.addEventListener('appUrlOpen', event => {
+    const url = (event as CustomEvent<{ url?: string }>).detail?.url;
+    if (url) receiveUrl(url);
+  });
+  const launch = await App.getLaunchUrl();
+  if (launch?.url) receiveUrl(launch.url);
   return {
     async openFile() {
       const result = await FilePicker.pickFiles({ limit: 1, readData: true, types: ['application/pdf', 'application/epub+zip', 'text/plain', 'text/markdown', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] });
@@ -86,31 +88,20 @@ export async function createCapacitorPlatform(): Promise<ReadingPlatform | null>
         async remove(path) { await Filesystem.deleteFile({ path, directory: Directory.Cache }); },
       }, uri => Share.share({ title: file.name, files: [uri], dialogTitle: file.name }));
     },
-    async openExternalLogin(returnUrl: string) {
-      const url = new URL(returnUrl);
-      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/api/mobile/auth/start') throw new Error('invalid_login_callback');
-      pendingState = url.searchParams.get('state');
-      if (!pendingState) throw new Error('missing_login_state');
-      const random = crypto.getRandomValues(new Uint8Array(32));
-      const verifier = Array.from(random, byte => byte.toString(16).padStart(2, '0')).join('');
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-      const challenge = btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-      url.searchParams.set('code_challenge', challenge);
-      url.searchParams.set('returnUrl', 'readingassistant://auth/callback');
-      pendingExchange = { verifier, endpoint: new URL('/api/mobile/auth/exchange', url).href };
-      await Browser.open({ url: url.href, presentationStyle: 'popover' });
-    },
-    onAuthCallback(listener) {
-      authListeners.add(listener);
-      return () => authListeners.delete(listener);
-    },
+    openExternalLogin: login.openExternalLogin,
+    onAuthCallback: login.onAuthCallback,
+    cancelLogin: login.cancelLogin,
     onSharedLink(listener) {
-      sharedLinkListeners.add(listener);
-      return () => sharedLinkListeners.delete(listener);
+      const stop = sharedLinks.subscribe(listener);
+      subscriptions++;
+      void drainInbox();
+      return () => { stop(); subscriptions--; };
     },
     onSharedFile(listener) {
-      sharedFileListeners.add(listener);
-      return () => sharedFileListeners.delete(listener);
+      const stop = sharedFiles.subscribe(listener);
+      subscriptions++;
+      void drainInbox();
+      return () => { stop(); subscriptions--; };
     },
     async saveCredential(key: string, value: string) { await SecureCredentials.save({ key, value }); },
     async loadCredential(key: string) { return (await SecureCredentials.load({ key })).value || null; },

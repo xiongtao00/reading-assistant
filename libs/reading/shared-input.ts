@@ -2,7 +2,11 @@ import { readingFormat } from '../../config/reading';
 
 export function parseReadingSharedLink(raw: string): string | null {
   try {
-    const url = new URL(raw);
+    let url = new URL(raw);
+    if (url.protocol === 'readingassistant:') {
+      if (url.hostname !== 'share' || url.pathname !== '/' || url.username || url.password || url.port || url.hash || url.searchParams.getAll('url').length !== 1 || [...url.searchParams.keys()].some(key => key !== 'url')) return null;
+      url = new URL(url.searchParams.get('url')!);
+    }
     return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : null;
   } catch { return null; }
 }

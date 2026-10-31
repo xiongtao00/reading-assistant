@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ native: true, open: vi.fn(), stat: vi.fn(), read: vi.fn(), drop: vi.fn() }));
+const mocks = vi.hoisted(() => ({ native: true, open: vi.fn(), stat: vi.fn(), read: vi.fn(), drop: vi.fn(), invoke: vi.fn(), deepLink: vi.fn(), external: vi.fn() }));
 vi.mock('@tauri-apps/api/webview', () => ({ getCurrentWebview: () => ({ onDragDropEvent: mocks.drop }) }));
-vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => mocks.native }));
+vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => mocks.native, invoke: mocks.invoke }));
+vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: mocks.deepLink }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: mocks.external }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mocks.open }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ stat: mocks.stat, readFile: mocks.read }));
 import { createTauriPlatform } from '../apps/reader-client/src/tauri-platform';
@@ -14,6 +16,17 @@ beforeEach(() => {
   mocks.read.mockResolvedValue(new Uint8Array([65, 66, 67]));
 });
 describe('Tauri selected file adapter', () => {
+  it('delegates credential storage to the native Keychain commands', async () => {
+    const platform = (await createTauriPlatform())!;
+    await platform.saveCredential!('mobile-reading-credential', 'secret');
+    await platform.loadCredential!('mobile-reading-credential');
+    await platform.removeCredential!('mobile-reading-credential');
+    expect(mocks.invoke.mock.calls).toEqual([
+      ['save_reading_credential', { key: 'mobile-reading-credential', value: 'secret' }],
+      ['load_reading_credential', { key: 'mobile-reading-credential' }],
+      ['remove_reading_credential', { key: 'mobile-reading-credential' }],
+    ]);
+  });
   it('delivers dropped files through the workspace subscription and stops after cleanup', async () => {
     const platform = (await createTauriPlatform())!;
     const listener = vi.fn();

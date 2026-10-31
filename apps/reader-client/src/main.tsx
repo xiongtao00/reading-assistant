@@ -26,6 +26,7 @@ function ReaderApplication() {
   const [authError, setAuthError] = useState(false);
   const credential = useRef<string | null>(null);
   const generation = useRef(0);
+  const secureWrites = useRef(Promise.resolve());
   const apiOrigin = import.meta.env.VITE_READING_API_ORIGIN;
 
   useEffect(() => {
@@ -34,6 +35,12 @@ function ReaderApplication() {
     let securePlatform: ReadingPlatform | null = null;
     let verifiedAccountId: string | undefined;
     let renewing = false;
+    const saveSecure = (key: string, value: string, current: number) => {
+      secureWrites.current = secureWrites.current.catch(() => {}).then(async () => {
+        if (!disposed && current === generation.current) await securePlatform?.saveCredential?.(key, value);
+      });
+      return secureWrites.current;
+    };
     const previousFetch = window.fetch;
     const checkAccount = async (value: string | null) => {
       const current = ++generation.current;
@@ -47,7 +54,7 @@ function ReaderApplication() {
         const offline = parseNativeReadingIdentity(raw, value, origin);
         const data = await resolveNativeReadingAccount(window.fetch, offline);
         if (!disposed && current === generation.current) {
-          if (!data.offline) await securePlatform?.saveCredential?.('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: value, apiOrigin: origin }));
+          if (!data.offline) await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: data.accountId, credential: value, apiOrigin: origin }), current);
           if (!disposed && current === generation.current) { verifiedAccountId = data.accountId; setAccountId(data.accountId); setAuthError(false); }
         }
       } catch {
@@ -72,9 +79,9 @@ function ReaderApplication() {
         const data = await response.json() as { credential?: string; accountId?: string };
         if (data.accountId !== verifiedAccountId || typeof data.credential !== 'string' || !data.credential || data.credential.length > 4096) return;
         if (disposed || current !== generation.current || credential.current !== previous) return;
-        await securePlatform?.saveCredential?.('mobile-reading-credential', data.credential);
+        await saveSecure('mobile-reading-credential', data.credential, current);
         if (disposed || current !== generation.current || credential.current !== previous) return;
-        await securePlatform?.saveCredential?.('mobile-reading-identity', JSON.stringify({ version: 1, accountId: verifiedAccountId, credential: data.credential, apiOrigin: apiOrigin || location.origin }));
+        await saveSecure('mobile-reading-identity', JSON.stringify({ version: 1, accountId: verifiedAccountId, credential: data.credential, apiOrigin: apiOrigin || location.origin }), current);
         if (!disposed && current === generation.current && credential.current === previous) credential.current = data.credential;
       } catch { /* Network loss leaves local reading available; retry on reconnect. */ }
       finally { renewing = false; }
@@ -118,6 +125,8 @@ function ReaderApplication() {
     setAccountId(undefined);
     setSessionPending(false);
     try {
+      await native?.cancelLogin?.();
+      await secureWrites.current.catch(() => {});
       await native?.removeCredential?.('mobile-reading-credential');
       await native?.removeCredential?.('mobile-reading-identity');
     }

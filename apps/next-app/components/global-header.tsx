@@ -15,7 +15,6 @@ import { useState } from "react";
 import { Button } from "@libs/react-shared/ui/button";
 import { Logo } from "@/components/ui/logo";
 import { authClientReact } from "@libs/auth/authClient";
-import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import { config } from "@config";
 import {
@@ -27,7 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@libs/react-shared/ui/dropdown-menu";
-import { Check, Globe, ChevronDown, Bot, Crown, Upload, ImageIcon, VideoIcon } from "lucide-react";
+import { Check, Globe } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@libs/react-shared/ui/avatar";
 import { type SupportedLocale, locales } from "@libs/i18n";
 import { useTranslation } from "@/hooks/use-translation";
@@ -80,99 +79,10 @@ export default function Header({ className }: HeaderProps) {
             </Link>
           </div>
 
-          {/* Desktop navigation */}
           <nav className="hidden md:flex md:items-center md:space-x-8">
-            {/* Demos Dropdown */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button 
-                  type="button"
-                  className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t.header.navigation.demos}
-                  <ChevronDown className="h-4 w-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="center" className="w-96 p-4">
-                <div className="space-y-1">
-                  <DropdownMenuItem asChild className="p-0">
-                    <Link href={`/${currentLocale}/ai`} className="group flex items-start gap-4 rounded-lg p-3 hover:bg-muted/50 transition-colors">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-muted/50 group-hover:bg-primary-foreground">
-                        <Bot className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-sm">{t.header.demos.ai.title}</span>
-                        <span className="text-sm text-muted-foreground leading-snug mt-0.5">
-                          {t.header.demos.ai.description}
-                        </span>
-                      </div>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="p-0">
-                    <Link href={`/${currentLocale}/image-generate`} className="group flex items-start gap-4 rounded-lg p-3 hover:bg-muted/50 transition-colors">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-muted/50 group-hover:bg-primary-foreground">
-                        <ImageIcon className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-sm">{t.header.demos.aiImage.title}</span>
-                        <span className="text-sm text-muted-foreground leading-snug mt-0.5">
-                          {t.header.demos.aiImage.description}
-                        </span>
-                      </div>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="p-0">
-                    <Link href={`/${currentLocale}/video-generate`} className="group flex items-start gap-4 rounded-lg p-3 hover:bg-muted/50 transition-colors">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-muted/50 group-hover:bg-primary-foreground">
-                        <VideoIcon className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-sm">{t.header.demos.aiVideo.title}</span>
-                        <span className="text-sm text-muted-foreground leading-snug mt-0.5">
-                          {t.header.demos.aiVideo.description}
-                        </span>
-                      </div>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="p-0">
-                    <Link href={`/${currentLocale}/premium-features`} className="group flex items-start gap-4 rounded-lg p-3 hover:bg-muted/50 transition-colors">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-muted/50 group-hover:bg-primary-foreground">
-                        <Crown className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-sm">{t.header.demos.premium.title}</span>
-                        <span className="text-sm text-muted-foreground leading-snug mt-0.5">
-                          {t.header.demos.premium.description}
-                        </span>
-                      </div>
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild className="p-0">
-                    <Link href={`/${currentLocale}/upload`} className="group flex items-start gap-4 rounded-lg p-3 hover:bg-muted/50 transition-colors">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-muted/50 group-hover:bg-primary-foreground">
-                        <Upload className="h-6 w-6 text-muted-foreground group-hover:text-primary transition-colors" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-sm">{t.header.demos.upload.title}</span>
-                        <span className="text-sm text-muted-foreground leading-snug mt-0.5">
-                          {t.header.demos.upload.description}
-                        </span>
-                      </div>
-                    </Link>
-                  </DropdownMenuItem>
-                </div>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            
-            <Link href={`/${currentLocale}/blog`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
-              {t.header.navigation.blog}
-            </Link>
-            <Link href={`/${currentLocale}/pricing`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">
-              {t.header.navigation.pricing}
-            </Link>
+            <Link href={`/${currentLocale}`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">{t.readingRecord.workspaceTitle}</Link>
+            <Link href={`/${currentLocale}/dashboard`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">{t.header.userMenu.personalSettings}</Link>
           </nav>
-
-          {/* Note: Affiliate link shown in dashboard tabs when enabled */}
 
           {/* User menu or Auth buttons */}
           <div className="hidden md:flex items-center space-x-4">
@@ -286,7 +196,7 @@ export default function Header({ className }: HeaderProps) {
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className="inline-flex items-center justify-center p-2 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted focus:outline-none transition-colors"
             >
-              <span className="sr-only">Open main menu</span>
+              <span className="sr-only">{t.header.mobile.openMenu}</span>
               {/* Hamburger icon */}
               {!isMenuOpen ? (
                 <svg className="block h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -306,57 +216,9 @@ export default function Header({ className }: HeaderProps) {
       {isMenuOpen && (
         <div className="md:hidden bg-background border-t border-border">
           <div className="px-2 pt-2 pb-3 space-y-1 sm:px-3">
-            {/* Demos Section */}
-            <div className="px-3 py-2">
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                {t.header.navigation.demos}
-              </p>
-              <div className="space-y-1">
-                <Link href={`/${currentLocale}/ai`} className="flex items-center gap-3 px-3 py-2 rounded-md text-base font-medium text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-                  <Bot className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <span className="block">{t.header.demos.ai.title}</span>
-                    <span className="block text-xs text-muted-foreground">{t.header.demos.ai.description}</span>
-                  </div>
-                </Link>
-                <Link href={`/${currentLocale}/image-generate`} className="flex items-center gap-3 px-3 py-2 rounded-md text-base font-medium text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-                  <ImageIcon className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <span className="block">{t.header.demos.aiImage.title}</span>
-                    <span className="block text-xs text-muted-foreground">{t.header.demos.aiImage.description}</span>
-                  </div>
-                </Link>
-                <Link href={`/${currentLocale}/video-generate`} className="flex items-center gap-3 px-3 py-2 rounded-md text-base font-medium text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-                  <VideoIcon className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <span className="block">{t.header.demos.aiVideo.title}</span>
-                    <span className="block text-xs text-muted-foreground">{t.header.demos.aiVideo.description}</span>
-                  </div>
-                </Link>
-                <Link href={`/${currentLocale}/premium-features`} className="flex items-center gap-3 px-3 py-2 rounded-md text-base font-medium text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-                  <Crown className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <span className="block">{t.header.demos.premium.title}</span>
-                    <span className="block text-xs text-muted-foreground">{t.header.demos.premium.description}</span>
-                  </div>
-                </Link>
-                <Link href={`/${currentLocale}/upload`} className="flex items-center gap-3 px-3 py-2 rounded-md text-base font-medium text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-                  <Upload className="h-5 w-5 text-muted-foreground" />
-                  <div>
-                    <span className="block">{t.header.demos.upload.title}</span>
-                    <span className="block text-xs text-muted-foreground">{t.header.demos.upload.description}</span>
-                  </div>
-                </Link>
-              </div>
-            </div>
-            <div className="border-t border-border my-2" />
-            <Link href={`/${currentLocale}/blog`} className="block px-3 py-2 rounded-md text-base font-medium text-foreground hover:text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-              {t.header.navigation.blog}
-            </Link>
-            <Link href={`/${currentLocale}/pricing`} className="block px-3 py-2 rounded-md text-base font-medium text-foreground hover:text-foreground hover:bg-muted" onClick={() => setIsMenuOpen(false)}>
-              {t.header.navigation.pricing}
-            </Link>
-            
+            <Link href={`/${currentLocale}`} className="block px-3 py-2 rounded-md text-base font-medium hover:bg-muted" onClick={() => setIsMenuOpen(false)}>{t.readingRecord.workspaceTitle}</Link>
+            <Link href={`/${currentLocale}/dashboard`} className="block px-3 py-2 rounded-md text-base font-medium hover:bg-muted" onClick={() => setIsMenuOpen(false)}>{t.header.userMenu.personalSettings}</Link>
+
             {/* Mobile Theme and Language Controls */}
             <div className="border-t border-border pt-3 mt-3 space-y-2">
               <div className="flex items-center justify-between px-3 py-2">

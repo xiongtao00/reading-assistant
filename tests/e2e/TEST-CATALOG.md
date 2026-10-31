@@ -1567,3 +1567,10 @@ pending; these browser checks do not establish native readiness.
 - Standalone reader exposes a host platform adapter. Capacitor uses the native file picker for supported reading formats, the Share plugin for outgoing files, and Browser for HTTPS/allowlisted `readingassistant://` login callbacks.
 - The adapter uses the iOS Keychain plugin for credential persistence; Web and unsupported hosts expose no credential storage. The server callback must still be wired before account login is enabled in the native shell.
 - `cap sync ios` includes the file picker plugin and the generated Swift Package manifest. Device execution remains unverified without full Xcode.
+
+### Native account and incoming-share regression (2026-10-31)
+
+- Both native adapters use the same system-browser PKCE login: accept only the expected state, redeem each code once, omit cookies, and reject redirects. A newer login invalidates older responses; logout cancels pending login before removing credentials.
+- macOS stores credentials through restricted Keychain commands and receives the registered custom URL scheme. Verify on a built macOS app that the system browser returns to the existing reader window and logout removes the native session.
+- iOS Share Extension accepts HTTP(S) URLs and supported file representations. A cold-start URL waits for the first workspace subscriber. Input queued for an old workspace must not appear after an account switch.
+- Native share-extension activation, Keychain behavior, CORS exchange and system-browser handoff require Apple device/runtime tests. Mocked-plugin and shared login unit tests do not replace them.

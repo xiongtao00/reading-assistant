@@ -3,6 +3,9 @@
   "productName": "Reading Assistant",
   "version": "0.1.0",
   "identifier": "com.readingassistant.app",
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["readingassistant"] } }
+  },
   "build": {
     "beforeBuildCommand": "pnpm --dir ../reader-client build",
     "beforeDevCommand": "pnpm --dir ../reader-client dev",

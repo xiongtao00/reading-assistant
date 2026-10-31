@@ -1,4 +1,3 @@
-import MobileCoreServices
 import UIKit
 import UniformTypeIdentifiers
 
@@ -16,6 +15,18 @@ final class ShareViewController: UIViewController {
     private func handleItems() {
         guard let item = extensionContext?.inputItems.first as? NSExtensionItem,
               let provider = item.attachments?.first else { finish(); return }
+        if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { [weak self] item, _ in
+                guard let self else { return }
+                guard let url = item as? URL, let scheme = url.scheme?.lowercased(),
+                      ["http", "https"].contains(scheme), url.host != nil,
+                      url.user == nil, url.password == nil else { self.finish(); return }
+                var components = URLComponents(string: "readingassistant://share/")!
+                components.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
+                self.handoff(components.url!)
+            }
+            return
+        }
         let candidates: [UTType] = [.pdf, .epub, .plainText, .utf8PlainText, .text, .data]
         guard let type = candidates.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) else { finish(); return }
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, error in
@@ -35,9 +46,25 @@ final class ShareViewController: UIViewController {
                     URLQueryItem(name: "name", value: url.lastPathComponent),
                     URLQueryItem(name: "type", value: type.preferredMIMEType),
                 ]
-                DispatchQueue.main.async { self.extensionContext?.open(components.url!, completionHandler: { _ in self.finish() }) }
+                self.handoff(components.url!)
             } catch { self.finish() }
         }
+    }
+
+    private func handoff(_ url: URL) {
+        do {
+            guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else { finish(); return }
+            let directory = container.appendingPathComponent("PendingShares", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let manifest = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("json")
+            let data = try JSONSerialization.data(withJSONObject: ["url": url.absoluteString])
+            try data.write(to: manifest, options: .atomic)
+            // Share extensions cannot rely on every host allowing open(). The
+            // app also consumes this durable inbox on its next activation.
+            DispatchQueue.main.async {
+                self.extensionContext?.open(URL(string: "readingassistant://inbox/")!, completionHandler: { _ in self.finish() })
+            }
+        } catch { finish() }
     }
 
     private func finish() { DispatchQueue.main.async { self.extensionContext?.completeRequest(returningItems: nil) } }

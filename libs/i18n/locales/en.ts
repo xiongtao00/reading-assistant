@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export const en: Locale = {
   readingRecord: {
+    workspaceTitle: "Reader",
     webUrl: "Web address",
     webUrlPlaceholder: "example.com/article",
     openWeb: "Open web page",
@@ -2185,6 +2186,7 @@ export const en: Locale = {
       chinese: "中文"
     },
     mobile: {
+      openMenu: "Open main menu",
       themeSettings: "Theme Settings",
       languageSelection: "Language Selection"
     }

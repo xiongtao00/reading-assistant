@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export const zhCN: Locale = {
   readingRecord: {
+    workspaceTitle: "阅读器",
     webUrl: "网页地址",
     webUrlPlaceholder: "example.com/article",
     openWeb: "打开网页",
@@ -2192,6 +2193,7 @@ export const zhCN: Locale = {
       chinese: "中文"
     },
     mobile: {
+      openMenu: "打开主菜单",
       themeSettings: "主题设置",
       languageSelection: "语言选择"
     }

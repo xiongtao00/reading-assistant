@@ -1,173 +1,42 @@
-# TinyShip
+# Reading Assistant
 
-[中文](./README.md) | **English**
+A reading workspace for PDF, EPUB, DOCX, Markdown, TXT and web pages. The first release targets Web, macOS, iPhone and iPad with a shared React reader.
 
-![Build Status](https://github.com/vikingmute/tinyship/actions/workflows/ci.yml/badge.svg)
+[中文](./README.md) · [Implementation plan](./docs/implementation/reading-multiplatform-plan-2026-10-31.md) · [Development instructions](./AGENTS.md)
 
-🚀 A modern, full-featured monorepo starter kit for building SaaS applications with support for both domestic (China) and international markets.
+Local files and reading results stay on the device by default. Signed-in users can opt individual documents into results-only or full cloud sync. A device without the original cannot display its cards, highlights or progress. Stopping sync and deleting cloud data are separate actions; deleted cloud data has a 30-day recovery window. Guests can browse files and web pages, their contents and zoom; mutations require login.
 
-## 📑 Table of Contents
+## Development
 
-- [🚀 Getting Started](#-getting-started)
-- [✨ Key Features](#-key-features)
-  - [🏗️ Modern Architecture](#️-modern-architecture)
-  - [🔐 Comprehensive Authentication](#-comprehensive-authentication)
-  - [🌐 Global Ready](#-global-ready)
-  - [📱 Communication Services](#-communication-services)
-  - [🎨 Modern UI/UX](#-modern-uiux)
-  - [💪 Core Features](#-core-features)
-  - [🤖 AI Integration](#-ai-integration)
-  - [🧠 AI Development Ready](#-ai-development-ready)
-- [📦 Tech Stack](#-tech-stack)
-- [🌟 Why TinyShip?](#-why-tinyship)
+Use Node.js 22+ and pnpm 9. Copy `env.example` to `.env` and configure the database, authentication and required services. Never commit credentials.
 
-## 🚀 Getting Started
+```sh
+pnpm install
+pnpm dev:next
+pnpm dev:reader
+```
 
-For detailed setup instructions and configuration guides, please refer to our [Start Guide](./docs/user-guide/overview.md).
+The installed frontend is built with `pnpm build:reader`. Set `VITE_READING_API_ORIGIN` to the HTTPS backend origin and configure exact `READING_NATIVE_ORIGINS` on the server when connecting native clients. iOS uses system-browser login with one-time PKCE authorization codes and Keychain credential storage.
 
-## ✨ Key Features
+```sh
+pnpm --filter @reading-assistant/mobile sync:ios
+pnpm --filter @reading-assistant/mobile open:ios
+pnpm --filter @reading-assistant/desktop dev
+```
 
-### 🏗️ Modern Architecture
-- **Flexible Monorepo Structure**: Simplified architecture using `libs` for shared code instead of complex packages
-- **Triple Framework Support**: 
-  - Next.js for React enthusiasts
-  - Nuxt.js for Vue lovers
-  - TanStack Start for developers seeking a lightweight React alternative
-  - Choose your preferred framework while maintaining the same powerful backend
-- **Documentation Site (docs-app)**:
-  - Static documentation site built with [Fumadocs](https://fumadocs.dev)
-  - Supports docs, blogs, and static pages
-  - Built-in i18n and full-text search
-  - Static export, deployable to any CDN
+iOS requires full Xcode; macOS requires Rust and Apple development tools. Device login, sharing, offline behavior, PDF selection and input-method acceptance remain separate from browser tests. Refer to the plan for implementation status and remaining limitations.
 
-### 🔐 Comprehensive Authentication
-- **[Better-Auth](https://www.better-auth.com/) Integration**:
-  - Email/Password authentication
-  - Phone number verification with OTP
-  - Multi-factor authentication (2FA)
-  - Session management
-  - Account linking
-- **Multiple OAuth Providers**:
-  - Google
-  - GitHub
-  - WeChat (微信登录)
-  - Easily extensible for more providers
+## Verification
 
-### 🌐 Global Ready
-- **International Support**:
-  - Built-in i18n support
-  - Multi-language UI and email templates
-  - Region-specific integrations
-- **Payment Solutions**:
-  - Stripe for global payments
-  - WeChat Pay for Chinese market
-  - Creem payment integration
-  - **Dual Payment Model**: Traditional subscriptions + AI-era credit system
-  - Complete credit consumption tracking and transaction history
+```sh
+pnpm test
+pnpm typecheck:next
+pnpm --filter @reading-assistant/reader-client typecheck
+pnpm --filter @reading-assistant/next-app exec next build --webpack
+pnpm build:reader
+pnpm test:e2e:reader
+```
 
-### 📱 Communication Services
-- **Email Service**:
-  - Multiple provider support (Resend, SendGrid, SMTP)
-  - Templated emails
-  - Localized content
-- **SMS Integration**:
-  - Global providers (Twilio)
-  - China-specific providers (Aliyun)
-  - OTP and notification support
+`apps/next-app` hosts Web and cloud APIs. `apps/reader-client` bundles the standalone frontend; `apps/mobile` and `apps/desktop` contain native hosts. `libs/reading` and `libs/reading-ui` contain shared reader logic and UI. Authentication, database and object storage remain in their respective libraries. Nuxt and TanStack are retained compatibility apps without duplicate readers.
 
-### 📦 Storage Services
-- **Unified Storage Interface**:
-  - Alibaba Cloud OSS
-  - AWS S3
-  - Cloudflare R2
-  - Easy provider switching
-- **Full Feature Support**:
-  - File upload/download
-  - Signed URL generation
-  - Metadata management
-  - Directory listing
-
-### 🎨 Modern UI/UX
-- **Rich Component Libraries**:
-  - [shadcn/ui](https://ui.shadcn.com/) for Next.js and TanStack Start
-  - [Magic UI](https://www.magicui.design/) for Nuxt.js
-- **Styling**:
-  - Tailwind CSS for utility-first styling
-  - Consistent design system
-- **Built-in Admin Panel**:
-  - User management
-  - Content management
-  - Analytics dashboard
-
-### 💪  Core Features
-- **Type-Safe Validation with Zod**:
-  - Schema-based validation throughout the application
-  - Runtime type checking with TypeScript integration
-  - API request/response validation
-  - Form validation with detailed error messages
-  - Custom validation rules
-  - Automatic TypeScript type inference
-- **Advanced Authorization**:
-  - Role-based access control (RBAC)
-  - Fine-grained permissions
-  - Dynamic policy management
-  - Resource-level access control
-  - Flexible permission rules with CASL
-
-### 🤖 AI Integration
-- **AI Services**:
-  - Vercel AI SDK integration
-  - Multiple AI provider support
-  - Easy to extend for custom AI features
-
-### 🧠 AI Development Ready
-- **Cursor Integration**:
-  - Built-in Cursor rules for AI-assisted development
-  - Intelligent code navigation and completion
-  - Context-aware AI suggestions
-- **AI-First Development**:
-  - Structured codebase for AI understanding
-  - Comprehensive documentation for AI tools
-  - Ready-made prompts and templates
-- **Enhanced Developer Experience**:
-  - Quick project understanding with AI
-  - Faster feature development
-  - Intelligent code refactoring
-
-## 📦 Tech Stack
-
-### Frontend
-- Next.js / Nuxt.js / TanStack Start
-- TypeScript
-- Tailwind CSS
-- shadcn/ui & Magic UI
-- [Zod](https://zod.dev/) for end-to-end type safety
-
-### Documentation
-- [Fumadocs](https://fumadocs.dev) documentation framework
-- MDX content authoring
-- Orama static search
-
-### Backend
-- Better-Auth
-- CASL permissions
-- PostgreSQL
-- Drizzle ORM
-
-### Services
-- Email (Resend/SendGrid/SMTP)
-- SMS (Aliyun/Twilio)
-- Payments (Stripe/WeChat Pay/Creem)
-- Credits System (Fixed/Dynamic consumption modes)
-- Storage (Alibaba Cloud OSS/AWS S3/Cloudflare R2)
-- AI Integration
-
-## 🌟 Why TinyShip?
-
-1. **Quick Start**: Get your SaaS up and running in minutes, not days
-2. **Best Practices**: Built with modern tools and patterns
-3. **Global + Local**: Support for both international and Chinese market requirements
-4. **Framework Freedom**: Choose between React (Next.js / TanStack Start) and Vue (Nuxt.js) while keeping all the powerful features
-5. **Production Ready**: Enterprise-grade security and scalability built-in
-6. **AI-Powered Development**: Enhanced development experience with Cursor and AI tools
-
+Acceptance scenarios are tracked in `tests/e2e/TEST-CATALOG.md`. Payment infrastructure is retained, but products, prices, quotas and channels require confirmation before enabling sales.

@@ -2,14 +2,23 @@ import 'server-only';
 import { randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { auth } from '@libs/auth';
-import { verifyMobileCredential } from '@libs/auth/mobile-token';
+import { resolveMobileSession } from '@libs/auth/mobile-session';
+import { db, session as sessionTable } from '@libs/database';
+import { eq } from 'drizzle-orm';
 import { readingConfig } from '@libs/reading/session';
+
+async function mobileAccount(request: Request) {
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  return bearer ? resolveMobileSession(bearer, async id => {
+    const rows = await db.select({ userId: sessionTable.userId, expiresAt: sessionTable.expiresAt }).from(sessionTable).where(eq(sessionTable.id, id)).limit(1);
+    return rows[0] || null;
+  }) : null;
+}
 
 export async function readingOwner(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const };
-  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const mobile = bearer ? verifyMobileCredential(bearer) : null;
+  const mobile = await mobileAccount(request);
   if (mobile) return { id: `user:${mobile.userId}`, scope: 'account' as const };
   const jar = await cookies();
   let token = jar.get(readingConfig.guestCookie)?.value;
@@ -23,8 +32,7 @@ export async function readingOwner(request: Request) {
 export async function readingAccount(request: Request) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session?.user) return { id: `user:${session.user.id}`, scope: 'account' as const, user: session.user };
-  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const mobile = bearer ? verifyMobileCredential(bearer) : null;
+  const mobile = await mobileAccount(request);
   return mobile ? { id: `user:${mobile.userId}`, scope: 'account' as const, user: { id: mobile.userId } } : null;
 }
 export async function requireReadingAccount(request: Request) {

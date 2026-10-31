@@ -13,6 +13,6 @@ export async function GET(request: Request) {
   if (!state || !/^[A-Za-z0-9._~-]{16,128}$/.test(state) || returnUrl !== callback) return Response.json({ code: 'invalid_callback' }, { status: 400 });
   const redirect = new URL(callback);
   redirect.searchParams.set('state', state);
-  redirect.searchParams.set('credential', createMobileCredential(session.user.id));
+  redirect.searchParams.set('credential', createMobileCredential(session.user.id, session.session.id));
   return Response.redirect(redirect);
 }

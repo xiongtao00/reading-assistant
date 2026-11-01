@@ -26,7 +26,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@libs/react-shared/ui/dropdown-menu";
-import { Check, Globe } from "lucide-react";
+import { BookOpen, Check, Globe, LogIn, Settings } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@libs/react-shared/ui/avatar";
 import { type SupportedLocale, locales } from "@libs/i18n";
 import { useTranslation } from "@/hooks/use-translation";
@@ -75,13 +75,17 @@ export default function Header({ className }: HeaderProps) {
           {/* Logo and brand */}
           <div className="flex items-center">
             <Link href={`/${currentLocale}`}>
-              <Logo size="lg" />
+              <Logo size="lg" variant="icon-only" />
             </Link>
           </div>
 
           <nav className="hidden md:flex md:items-center md:space-x-8">
-            <Link href={`/${currentLocale}`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">{t.readingRecord.workspaceTitle}</Link>
-            <Link href={`/${currentLocale}/dashboard`} className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors">{t.header.userMenu.personalSettings}</Link>
+            <Link href={`/${currentLocale}`} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors" aria-label={t.readingRecord.workspaceTitle} title={t.readingRecord.workspaceTitle}>
+              <BookOpen className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <Link href={`/${currentLocale}/dashboard`} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors" aria-label={t.header.userMenu.personalSettings} title={t.header.userMenu.personalSettings}>
+              <Settings className="h-4 w-4" aria-hidden="true" />
+            </Link>
           </nav>
 
           {/* User menu or Auth buttons */}
@@ -97,9 +101,7 @@ export default function Header({ className }: HeaderProps) {
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="sm" className="h-9 px-3">
                   <Globe className="mr-2 h-4 w-4" />
-                  <span className="hidden sm:inline">
-                    {currentLocale === 'en' ? t.header.language.english : t.header.language.chinese}
-                  </span>
+                  <span className="sr-only">{currentLocale === 'en' ? t.header.language.english : t.header.language.chinese}</span>
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -176,14 +178,9 @@ export default function Header({ className }: HeaderProps) {
               </DropdownMenu>
             ) : (
               <>
-                <Link href={`/${currentLocale}/signin`}>
-                  <Button variant="ghost" className="text-sm font-medium">
-                    {t.header.auth.signIn}
-                  </Button>
-                </Link>
-                <Link href={`/${currentLocale}/signup`}>
-                  <Button variant="default" className="text-sm font-medium rounded-full">
-                    {t.header.auth.getStarted}
+                <Link href={`/${currentLocale}/signin`} aria-label={t.header.auth.signIn} title={t.header.auth.signIn}>
+                  <Button variant="ghost" size="icon" aria-label={t.header.auth.signIn}>
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </Link>
               </>
@@ -287,15 +284,10 @@ export default function Header({ className }: HeaderProps) {
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-center space-x-4 px-4 py-2">
-                <Link href={`/${currentLocale}/signin`} className="w-1/2">
-                  <Button variant="outline" className="w-full text-sm font-medium">
-                    {t.header.auth.signIn}
-                  </Button>
-                </Link>
-                <Link href={`/${currentLocale}/signup`} className="w-1/2">
-                  <Button variant="default" className="w-full text-sm font-medium rounded-full">
-                    {t.header.auth.getStarted}
+              <div className="flex items-center justify-center px-4 py-2">
+                <Link href={`/${currentLocale}/signin`} aria-label={t.header.auth.signIn} title={t.header.auth.signIn}>
+                  <Button variant="outline" size="icon" aria-label={t.header.auth.signIn}>
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </Link>
               </div>
@@ -305,4 +297,4 @@ export default function Header({ className }: HeaderProps) {
       )}
     </header>
   );
-} 
+}

@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export const zhCN: Locale = {
   readingRecord: {
+    openMarkdown: "打开 Markdown",
     workspaceTitle: "阅读器",
     importFileVersion: "导入新的内容版本",
     fileVersionHint: "选择同格式且内容已改变的原文件。旧版本继续保留；无论默认同步设置如何，新版本都先仅保存在本机。",

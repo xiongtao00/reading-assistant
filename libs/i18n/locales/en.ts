@@ -2,6 +2,7 @@ import type { Locale } from './types'
 
 export const en: Locale = {
   readingRecord: {
+    openMarkdown: "Open Markdown",
     workspaceTitle: "Reader",
     importFileVersion: "Import a new content version",
     fileVersionHint: "Choose a changed original of the same format. The previous version stays available. The new version starts on this device only, regardless of your default sync setting.",

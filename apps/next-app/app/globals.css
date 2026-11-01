@@ -77,3 +77,25 @@
     color: inherit !important;
   }
 }
+
+/* Web application controls share the file-tab toolbar. */
+.reading-file-bar:has(.reader-account-actions) { align-items: center; padding-top: 0; gap: 8px; }
+.reading-file-bar:has(.reader-account-actions) .reading-tabs { align-self: flex-end; }
+.reading-toolbar-logo { display: flex; align-items: center; justify-content: center; flex: 0 0 32px; align-self: stretch; margin-right: 4px; }
+.reading-toolbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.reader-account-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.reading-toolbar-actions .reading-icon-action,
+.reading-toolbar-actions .reader-avatar-trigger { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; flex: 0 0 32px; width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin: 0; padding: 7px; border: 1px solid #c9d9ce; border-radius: 6px; background: #f4faf5; color: #34745a; cursor: pointer; text-decoration: none; font-size: 11px; font-weight: 600; line-height: 1; }
+.reading-toolbar-actions .reading-icon-action:hover,
+.reading-toolbar-actions .reader-avatar-trigger:hover { background: #e3efe7; border-color: #a9c5b4; }
+.reading-toolbar-actions .reading-icon-action:focus-visible,
+.reader-avatar-trigger:focus-visible { outline: 2px solid #34745a; outline-offset: 2px; }
+.reading-toolbar-actions .reading-icon-action:disabled { opacity: .45; cursor: not-allowed; }
+.reading-toolbar-actions .reading-icon-action svg { width: 16px; height: 16px; }
+.reading-toolbar-actions .reader-avatar-trigger { padding: 2px; }
+.reader-account-pending { width: 32px; height: 32px; border-radius: 6px; background: #d8e2da; }
+@media (max-width: 600px) {
+  .reading-file-bar:has(.reader-account-actions) { height: auto; min-height: 42px; flex-wrap: wrap; padding: 4px 6px; }
+  .reading-file-bar:has(.reader-account-actions) .reading-tabs { flex: 1 1 calc(100% - 48px); }
+  .reading-file-bar:has(.reader-account-actions) .reading-toolbar-actions { margin-left: auto; }
+}

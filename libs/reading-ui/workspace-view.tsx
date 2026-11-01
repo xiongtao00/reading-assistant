@@ -1,5 +1,5 @@
 "use client";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Check, Cloud, Eye, FileUp, FolderOpen, Globe, Heart, LoaderCircle, MapPin, RotateCw, Settings, Share2, Square, Sparkles, X } from "lucide-react";
 import { PdfViewer } from "./pdf-viewer";
 import { useTranslation } from "./translation";
@@ -24,7 +24,7 @@ const TextViewer = lazy(() => import("./text-viewer").then(module => ({ default:
 const VersionReview = lazy(() => import('./version-review').then(module => ({ default: module.VersionReview })));
 const CloudLibrary = lazy(() => import('./cloud-library').then(module => ({ default: module.CloudLibrary })));
 
-export function ReadingWorkspaceView({ accountId, sessionPending = false }: { accountId?: string; sessionPending?: boolean }) {
+export function ReadingWorkspaceView({ accountId, sessionPending = false, showHeader = true, toolbarActions, toolbarLogo }: { accountId?: string; sessionPending?: boolean; showHeader?: boolean; toolbarActions?: ReactNode; toolbarLogo?: ReactNode }) {
   const { t } = useTranslation(); const text = t.readingRecord;
   const manager = useRef<ReadingWorkspace | null>(null);
   const [webUrl, setWebUrl] = useState('');
@@ -176,13 +176,13 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
       else void manager.current?.generate(text.noReference);
       window.getSelection()?.removeAllRanges();
     }}/>}
-    <header className="simple-header">
+    {showHeader && <header className="simple-header">
       <div className="simple-brand"><span><BookOpen size={17}/></span>{text.brand}</div>
       <button type="button" className="upload-button reading-icon-action" aria-label={text.cloudLibrary} title={text.cloudLibrary} disabled={loading} onClick={() => setCloudLibraryOpen(true)}><Cloud size={16}/></button>
       {file && <button type="button" className="upload-button reading-icon-action" aria-label={text.shareFile} title={text.shareFile} disabled={loading} onClick={() => { setShareError(false); void manager.current?.shareActiveFile().catch(() => setShareError(true)); }}><Share2 size={16}/></button>}
       {accountId && <button type="button" className="upload-button reading-icon-action" aria-label={text.readingSettings} title={text.readingSettings} onClick={() => settingsDialog.current?.showModal()}><Settings size={16}/></button>}
       <div className="page-indicator">{(isPdf || !file ? text.page : text.paragraph).replace('{page}', String(currentPage))} · {selectedText ? text.selected.replace('{count}', String(selectedText.length)) : text.selectHint}</div>
-    </header>
+    </header>}
     {shareError && <p className="reading-load-error" role="alert">{text.shareFailed}</p>}
     {cloudLibraryOpen && <CloudLibrary onClose={() => setCloudLibraryOpen(false)} onTrash={id => { void manager.current?.setSyncMode('local', id); }} onOpen={id => { setCloudLibraryOpen(false); void manager.current?.openCloudDocument(id); }}/>}
     <dialog className="reading-web-dialog" ref={settingsDialog} aria-labelledby="reading-settings-title">
@@ -265,7 +265,8 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
       {optionsFile.web.unchanged && <span role="status">{text.webUnchanged}</span>}
     <button type="button" onClick={() => webOptionsDialog.current?.close()}>{t.actions.cancel}</button>
     </div>}</dialog>
-    {tabs.length > 0 && <div className="reading-file-bar">
+    {(tabs.length > 0 || toolbarActions) && <div className="reading-file-bar">
+      {toolbarLogo && <div className="reading-toolbar-logo">{toolbarLogo}</div>}
       <div className="reading-tabs" role="tablist" aria-label={text.openFiles}>
         {tabs.map((tab, index) => {
           const item = tab.file, pending = tab.pending;
@@ -289,10 +290,13 @@ export function ReadingWorkspaceView({ accountId, sessionPending = false }: { ac
           </div>;
         })}
       </div>
+      <div className="reading-toolbar-actions">
       <label className="upload-button reading-add-files reading-icon-action" aria-label={text.addFiles} title={text.addFiles}><FileUp size={16}/>{input()}</label>
-      <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.systemFilePicker} title={text.systemFilePicker} onClick={() => void manager.current?.openPlatformFile()}><FolderOpen size={16}/></button>
+      {!toolbarActions && <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.systemFilePicker} title={text.systemFilePicker} onClick={() => void manager.current?.openPlatformFile()}><FolderOpen size={16}/></button>}
       <button type="button" className="upload-button reading-add-files reading-icon-action" disabled={loading} aria-label={text.openWeb} title={text.openWeb} onClick={openWebDialog}><Globe size={16}/></button>
-      <label className="upload-button reading-add-files reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label>
+      {toolbarActions ? <label className="upload-button reading-add-files reading-icon-action" aria-label={text.openMarkdown} title={text.openMarkdown}><span aria-hidden="true">MD</span><input type="file" accept=".md,.markdown,text/markdown" multiple disabled={loading || sessionPending} onChange={event => { void manager.current?.open(Array.from(event.target.files || [])); event.target.value = ''; }}/></label> : <label className="upload-button reading-add-files reading-icon-action" aria-label={text.openFolder} title={text.openFolder}><FolderOpen size={16}/>{folderInput()}</label>}
+      {toolbarActions}
+      </div>
     </div>}
     <div className="reader-columns" role={workspace.activeId ? 'tabpanel' : undefined} id={workspace.activeId ? `reading-panel-${workspace.activeId}` : undefined} aria-labelledby={workspace.activeId ? `reading-tab-${workspace.activeId}` : undefined}>
       <section className="pdf-pane">
